@@ -82,6 +82,9 @@ interface BossProjectile {
   vy: number;
   radius: number;
   color: string;
+  waveAmp?: number;
+  wavePhase?: number;
+  age?: number;
 }
 
 interface Particle {
@@ -103,7 +106,15 @@ interface FloatingText {
   life: number;
 }
 
-type BossArchetype = 'ufo_scout' | 'ufo_mothership' | 'void_overlord';
+type BossArchetype =
+  | 'ufo_scout'
+  | 'ufo_mothership'
+  | 'void_overlord'
+  | 'solar_titan'
+  | 'cryo_leviathan'
+  | 'mecha_kraken'
+  | 'astro_phoenix'
+  | 'singularity_core';
 
 interface BossState {
   active: boolean;
@@ -124,6 +135,7 @@ interface BossState {
   laserTimer: number;
   dashState: 'idle' | 'telegraph' | 'dashing' | 'returning';
   dashTimer: number;
+  dashDirX: number;
   spiralAngle: number;
   hitFlash: number;
   defeated: boolean;
@@ -143,33 +155,74 @@ const getBossConfig = (level: number): {
   maxHp: number;
   radius: number;
 } => {
-  const mod = ((level - 1) % 3);
-  const hpScale = 1 + (level - 1) * 0.45;
-  if (mod === 0) {
-    return {
-      archetype: 'ufo_scout',
-      name: `UFO Trinh Sát Zeta (Màn ${level})`,
-      skillLabel: 'Kỹ năng: Loạt Đạn Plasma Ba Hướng',
-      maxHp: Math.round(1000 * hpScale),
-      radius: 56
-    };
+  const mod = (level - 1) % 8;
+  const hpScale = 1 + (level - 1) * 0.4;
+  switch (mod) {
+    case 0:
+      return {
+        archetype: 'ufo_scout',
+        name: `UFO Trinh Sát Zeta (Màn ${level})`,
+        skillLabel: 'Kỹ năng: Loạt Đạn Plasma Ba Hướng',
+        maxHp: Math.round(1000 * hpScale),
+        radius: 56
+      };
+    case 1:
+      return {
+        archetype: 'ufo_mothership',
+        name: `Mẫu Hạm Hủy Diệt Omega (Màn ${level})`,
+        skillLabel: 'Kỹ năng: Tia Laser Quét & Mưa Thiên Thạch',
+        maxHp: Math.round(1350 * hpScale),
+        radius: 68
+      };
+    case 2:
+      return {
+        archetype: 'void_overlord',
+        name: `Chiến Hạm Lõi Hư Không (Màn ${level})`,
+        skillLabel: 'Kỹ năng: Vòng Đạn Xoắn Ốc & Lao Kích',
+        maxHp: Math.round(1600 * hpScale),
+        radius: 64
+      };
+    case 3:
+      return {
+        archetype: 'solar_titan',
+        name: `Thần Khí Mặt Trời Helios (Màn ${level})`,
+        skillLabel: 'Kỹ năng: Bão Cầu Lửa Tỏa Tròn & Tia Nắng',
+        maxHp: Math.round(1750 * hpScale),
+        radius: 66
+      };
+    case 4:
+      return {
+        archetype: 'cryo_leviathan',
+        name: `Thủy Quái Băng Giá Cryo (Màn ${level})`,
+        skillLabel: 'Kỹ năng: Mưa Mảnh Băng Đuổi Theo',
+        maxHp: Math.round(1900 * hpScale),
+        radius: 64
+      };
+    case 5:
+      return {
+        archetype: 'mecha_kraken',
+        name: `Bạch Tuộc Cơ Khí Kraken (Màn ${level})`,
+        skillLabel: 'Kỹ năng: Xúc Tu Quét & Đạn Từ Trường',
+        maxHp: Math.round(2050 * hpScale),
+        radius: 66
+      };
+    case 6:
+      return {
+        archetype: 'astro_phoenix',
+        name: `Phượng Hoàng Vũ Trụ Fenix (Màn ${level})`,
+        skillLabel: 'Kỹ năng: Vũ Điệu Lửa Chữ V & Lao Xoáy',
+        maxHp: Math.round(2200 * hpScale),
+        radius: 64
+      };
+    default:
+      return {
+        archetype: 'singularity_core',
+        name: `Lõi Hố Đen Vĩnh Cửu (Màn ${level})`,
+        skillLabel: 'Kỹ năng: Lực Hút Hố Đen & Xoáy Năng Lượng',
+        maxHp: Math.round(2400 * hpScale),
+        radius: 68
+      };
   }
-  if (mod === 1) {
-    return {
-      archetype: 'ufo_mothership',
-      name: `Mẫu Hạm Hủy Diệt Omega (Màn ${level})`,
-      skillLabel: 'Kỹ năng: Tia Laser Quét & Mưa Thiên Thạch',
-      maxHp: Math.round(1450 * hpScale),
-      radius: 68
-    };
-  }
-  return {
-    archetype: 'void_overlord',
-    name: `Chiến Hạm Lõi Hư Không (Màn ${level})`,
-    skillLabel: 'Kỹ năng: Vòng Đạn Xoắn Ốc & Lao Kích',
-    maxHp: Math.round(1800 * hpScale),
-    radius: 64
-  };
 };
 
 const createMeteor = (x: number, y: number, vx: number, vy: number, radius: number): Meteor => {
@@ -559,6 +612,7 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
             laserTimer: 0,
             dashState: 'idle',
             dashTimer: 0,
+            dashDirX: 0,
             spiralAngle: 0,
             hitFlash: 0,
             defeated: false,
@@ -754,6 +808,165 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
                   boss.attackCooldown = 1.2;
                 }
               }
+            } else if (boss.archetype === 'solar_titan') {
+              // Skill: 8-way Solar Fireball Burst + Twin Aimed Heat Bolts
+              if (boss.attackCooldown <= 0) {
+                boss.attackCooldown = Math.max(1.15, 1.8 - level * 0.05);
+                boss.spiralAngle += 0.35;
+                for (let k = 0; k < 8; k++) {
+                  const ang = boss.spiralAngle + (k * Math.PI * 2) / 8;
+                  const spd = 240 + level * 14;
+                  s.bossProjectiles.push({
+                    x: boss.x,
+                    y: boss.y,
+                    vx: Math.cos(ang) * spd,
+                    vy: Math.sin(ang) * spd,
+                    radius: 8.5,
+                    color: '#fb923c'
+                  });
+                }
+                const aimAng = Math.atan2(s.shipY - boss.y, s.shipX - boss.x);
+                [-0.14, 0.14].forEach(offset => {
+                  const spd = 340 + level * 16;
+                  s.bossProjectiles.push({
+                    x: boss.x,
+                    y: boss.y + 20,
+                    vx: Math.cos(aimAng + offset) * spd,
+                    vy: Math.sin(aimAng + offset) * spd,
+                    radius: 7,
+                    color: '#fef08a'
+                  });
+                });
+              }
+            } else if (boss.archetype === 'cryo_leviathan') {
+              // Skill: Aimed 3-Shard Ice Bursts + Sweeping Frost Hail
+              if (boss.attackCooldown <= 0) {
+                boss.attackCooldown = Math.max(0.95, 1.45 - level * 0.04);
+                const aimAng = Math.atan2(s.shipY - boss.y, s.shipX - boss.x);
+                [-0.22, 0, 0.22].forEach(offset => {
+                  const spd = 350 + level * 18;
+                  s.bossProjectiles.push({
+                    x: boss.x,
+                    y: boss.y + 24,
+                    vx: Math.cos(aimAng + offset) * spd,
+                    vy: Math.sin(aimAng + offset) * spd,
+                    radius: 7.5,
+                    color: '#38bdf8'
+                  });
+                });
+                // Alternating sweeping frost hail
+                const hailCount = 4;
+                for (let h = 0; h < hailCount; h++) {
+                  const hx = boss.x - 150 + h * 100;
+                  s.bossProjectiles.push({
+                    x: Math.max(50, Math.min(canvas.width - 50, hx)),
+                    y: boss.y + 16,
+                    vx: Math.sin(boss.phaseTimer * 2 + h) * 65,
+                    vy: 260 + level * 14,
+                    radius: 6.5,
+                    color: '#bae6fd'
+                  });
+                }
+              }
+            } else if (boss.archetype === 'mecha_kraken') {
+              // Skill: Waving Tentacle Magnetic Orbs
+              if (boss.attackCooldown <= 0) {
+                boss.attackCooldown = Math.max(1.0, 1.55 - level * 0.04);
+                const tentacleOffsets = [-46, -18, 18, 46];
+                tentacleOffsets.forEach((ox, idx) => {
+                  s.bossProjectiles.push({
+                    x: boss.x + ox,
+                    y: boss.y + 38,
+                    vx: ox * 1.4,
+                    vy: 255 + level * 14,
+                    radius: 8,
+                    color: idx % 2 === 0 ? '#f43f5e' : '#f59e0b',
+                    waveAmp: 95,
+                    wavePhase: idx * 1.4,
+                    age: 0
+                  });
+                });
+              }
+            } else if (boss.archetype === 'astro_phoenix') {
+              // Skill: V-Formation Fire Waves + Fast Diagonal Swoop Strike
+              if (boss.dashState === 'idle') {
+                if (boss.attackCooldown <= 0) {
+                  boss.attackCooldown = 1.25;
+                  // V-formation 5 fireballs
+                  for (let v = -2; v <= 2; v++) {
+                    s.bossProjectiles.push({
+                      x: boss.x + v * 26,
+                      y: boss.y + Math.abs(v) * 14 + 16,
+                      vx: v * 58,
+                      vy: 315 + level * 15,
+                      radius: 8,
+                      color: v === 0 ? '#fef08a' : '#ef4444'
+                    });
+                  }
+                  if (Math.floor(boss.phaseTimer) % 5 === 4) {
+                    boss.dashState = 'telegraph';
+                    boss.dashTimer = 0.75;
+                    boss.dashDirX = Math.max(-280, Math.min(280, (s.shipX - boss.x) * 1.1));
+                  }
+                }
+              } else if (boss.dashState === 'telegraph') {
+                boss.dashTimer -= dt;
+                if (boss.dashTimer <= 0) {
+                  boss.dashState = 'dashing';
+                  boss.dashTimer = 0.62;
+                }
+              } else if (boss.dashState === 'dashing') {
+                boss.dashTimer -= dt;
+                boss.x += boss.dashDirX * dt;
+                boss.y += 590 * dt;
+                if (Math.hypot(s.shipX - boss.x, s.shipY - boss.y) < boss.radius + 30) {
+                  damageShip('Bị Phượng Hoàng Vũ Trụ lao xoáy trúng!');
+                }
+                if (boss.dashTimer <= 0 || boss.y > canvas.height - 190) {
+                  boss.dashState = 'returning';
+                }
+              } else if (boss.dashState === 'returning') {
+                boss.y -= 420 * dt;
+                if (boss.y <= boss.targetY) {
+                  boss.y = boss.targetY;
+                  boss.dashState = 'idle';
+                  boss.attackCooldown = 1.1;
+                }
+              }
+            } else if (boss.archetype === 'singularity_core') {
+              // Skill: Subtle Gravitational Pull + Dual Counter-Rotating Spiral Streams
+              const pullDx = boss.x - s.shipX;
+              const pullDy = boss.y - s.shipY;
+              const pullDist = Math.max(80, Math.hypot(pullDx, pullDy));
+              const pullStrength = 85;
+              s.shipX += (pullDx / pullDist) * pullStrength * dt;
+              s.shipY += (pullDy / pullDist) * (pullStrength * 0.65) * dt;
+
+              if (boss.attackCooldown <= 0) {
+                boss.attackCooldown = Math.max(0.45, 0.72 - level * 0.02);
+                boss.spiralAngle += 0.42;
+                for (let k = 0; k < 3; k++) {
+                  const angA = boss.spiralAngle + (k * Math.PI * 2) / 3;
+                  const angB = -boss.spiralAngle + (k * Math.PI * 2) / 3;
+                  const spd = 235 + level * 12;
+                  s.bossProjectiles.push({
+                    x: boss.x,
+                    y: boss.y,
+                    vx: Math.cos(angA) * spd,
+                    vy: Math.sin(angA) * spd,
+                    radius: 7.5,
+                    color: '#a855f7'
+                  });
+                  s.bossProjectiles.push({
+                    x: boss.x,
+                    y: boss.y,
+                    vx: Math.cos(angB) * spd,
+                    vy: Math.sin(angB) * spd,
+                    radius: 7,
+                    color: '#22d3ee'
+                  });
+                }
+              }
             }
           }
         }
@@ -837,11 +1050,13 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
         // Update Boss Projectiles & Collision
         for (let i = s.bossProjectiles.length - 1; i >= 0; i--) {
           const p = s.bossProjectiles[i];
-          p.x += p.vx * dt;
+          p.age = (p.age || 0) + dt;
+          const waveVx = p.waveAmp ? Math.cos(p.age * 5 + (p.wavePhase || 0)) * p.waveAmp : 0;
+          p.x += (p.vx + waveVx) * dt;
           p.y += p.vy * dt;
           if (Math.hypot(p.x - s.shipX, p.y - s.shipY) < p.radius + 22) {
             s.bossProjectiles.splice(i, 1);
-            damageShip('Trúng đạn năng lượng của Boss UFO!');
+            damageShip('Trúng đạn năng lượng của Boss!');
             continue;
           }
           if (p.y > canvas.height + 40 || p.y < -40 || p.x < -40 || p.x > canvas.width + 40) {
@@ -1037,12 +1252,12 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
         ctx.translate(b.x, b.y);
 
         if (b.dashState === 'telegraph') {
-          ctx.strokeStyle = 'rgba(192, 132, 252, 0.8)';
+          ctx.strokeStyle = b.archetype === 'astro_phoenix' ? 'rgba(249, 115, 22, 0.85)' : 'rgba(192, 132, 252, 0.8)';
           ctx.setLineDash([8, 8]);
           ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.moveTo(0, b.radius);
-          ctx.lineTo(0, canvas.height - b.y);
+          ctx.moveTo(0, b.radius * 0.6);
+          ctx.lineTo(b.archetype === 'astro_phoenix' ? b.dashDirX * 0.62 : 0, canvas.height - b.y);
           ctx.stroke();
           ctx.setLineDash([]);
         }
@@ -1057,7 +1272,6 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           ctx.arc(0, 20, 70, 0, Math.PI * 2);
           ctx.fill();
 
-          // Glass dome
           ctx.beginPath();
           ctx.arc(0, -10, 28, Math.PI, 0);
           ctx.fillStyle = b.hitFlash > 0 ? '#ffffff' : '#38bdf8';
@@ -1066,7 +1280,6 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           ctx.lineWidth = 2;
           ctx.stroke();
 
-          // Metallic saucer hull
           ctx.beginPath();
           ctx.ellipse(0, 4, b.radius, 19, 0, 0, Math.PI * 2);
           const hullGrad = ctx.createLinearGradient(-b.radius, -10, b.radius, 20);
@@ -1079,7 +1292,6 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           ctx.lineWidth = 2;
           ctx.stroke();
 
-          // Rim blinking lights
           for (let li = -2; li <= 2; li++) {
             const on = Math.floor(b.phaseTimer * 6 + li + 3) % 2 === 0;
             ctx.beginPath();
@@ -1088,7 +1300,6 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
             ctx.fill();
           }
         } else if (b.archetype === 'ufo_mothership') {
-          // Heavy Twin-Ring Alien Mothership
           ctx.beginPath();
           ctx.moveTo(-b.radius, 0);
           ctx.lineTo(-34, -28);
@@ -1103,7 +1314,6 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           ctx.lineWidth = 2.5;
           ctx.stroke();
 
-          // Reactor core
           ctx.beginPath();
           ctx.arc(0, 2, 18, 0, Math.PI * 2);
           ctx.fillStyle = b.laserState === 'firing' ? '#ffffff' : '#ef4444';
@@ -1111,8 +1321,7 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           ctx.strokeStyle = '#fca5a5';
           ctx.lineWidth = 3;
           ctx.stroke();
-        } else {
-          // Void Overlord Cyber Dreadnought
+        } else if (b.archetype === 'void_overlord') {
           ctx.save();
           ctx.rotate(b.phaseTimer * 1.4);
           ctx.strokeStyle = '#a855f7';
@@ -1138,11 +1347,178 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           ctx.arc(0, 0, 15, 0, Math.PI * 2);
           ctx.fillStyle = '#e879f9';
           ctx.fill();
+        } else if (b.archetype === 'solar_titan') {
+          // Radiant Golden Sun Battleship with Rotating Corona Rays
+          ctx.save();
+          ctx.rotate(b.phaseTimer * 0.9);
+          for (let r = 0; r < 12; r++) {
+            const ang = (r * Math.PI * 2) / 12;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(ang - 0.14) * 34, Math.sin(ang - 0.14) * 34);
+            ctx.lineTo(Math.cos(ang) * (b.radius + 4), Math.sin(ang) * (b.radius + 4));
+            ctx.lineTo(Math.cos(ang + 0.14) * 34, Math.sin(ang + 0.14) * 34);
+            ctx.closePath();
+            ctx.fillStyle = b.hitFlash > 0 ? '#ffffff' : '#f59e0b';
+            ctx.fill();
+          }
+          ctx.restore();
+
+          const sunGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, 42);
+          sunGrad.addColorStop(0, '#ffffff');
+          sunGrad.addColorStop(0.4, '#fef08a');
+          sunGrad.addColorStop(0.85, '#f97316');
+          sunGrad.addColorStop(1, '#b45309');
+          ctx.beginPath();
+          ctx.arc(0, 0, 40, 0, Math.PI * 2);
+          ctx.fillStyle = b.hitFlash > 0 ? '#ffffff' : sunGrad;
+          ctx.fill();
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+        } else if (b.archetype === 'cryo_leviathan') {
+          // Sharp Crystalline Cyan-Ice Warship
+          const iceAura = ctx.createRadialGradient(0, 0, 12, 0, 0, b.radius + 10);
+          iceAura.addColorStop(0, 'rgba(56, 189, 248, 0.35)');
+          iceAura.addColorStop(1, 'transparent');
+          ctx.fillStyle = iceAura;
+          ctx.beginPath();
+          ctx.arc(0, 0, b.radius + 10, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Jagged ice wings
+          ctx.beginPath();
+          ctx.moveTo(0, -34);
+          ctx.lineTo(26, -12);
+          ctx.lineTo(b.radius, -18);
+          ctx.lineTo(44, 14);
+          ctx.lineTo(18, 36);
+          ctx.lineTo(0, 24);
+          ctx.lineTo(-18, 36);
+          ctx.lineTo(-44, 14);
+          ctx.lineTo(-b.radius, -18);
+          ctx.lineTo(-26, -12);
+          ctx.closePath();
+          const iceGrad = ctx.createLinearGradient(0, -34, 0, 36);
+          iceGrad.addColorStop(0, b.hitFlash > 0 ? '#ffffff' : '#bae6fd');
+          iceGrad.addColorStop(0.5, b.hitFlash > 0 ? '#ffffff' : '#0284c7');
+          iceGrad.addColorStop(1, '#0f172a');
+          ctx.fillStyle = iceGrad;
+          ctx.fill();
+          ctx.strokeStyle = '#7dd3fc';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          // Diamond cryo core
+          ctx.beginPath();
+          ctx.moveTo(0, -14);
+          ctx.lineTo(12, 0);
+          ctx.lineTo(0, 16);
+          ctx.lineTo(-12, 0);
+          ctx.closePath();
+          ctx.fillStyle = '#e0f2fe';
+          ctx.fill();
+        } else if (b.archetype === 'mecha_kraken') {
+          // Dark-Steel Cybernetic Cephalopod UFO with 4 Waving Mechanical Tentacles
+          const tentacleXs = [-40, -14, 14, 40];
+          tentacleXs.forEach((tx, idx) => {
+            const sway = Math.sin(b.phaseTimer * 4.5 + idx * 1.2) * 14;
+            ctx.beginPath();
+            ctx.moveTo(tx * 0.7, 10);
+            ctx.quadraticCurveTo(tx + sway, 32, tx * 1.15 - sway * 0.6, 52);
+            ctx.strokeStyle = '#64748b';
+            ctx.lineWidth = 7;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(tx * 1.15 - sway * 0.6, 52, 5, 0, Math.PI * 2);
+            ctx.fillStyle = idx % 2 === 0 ? '#f43f5e' : '#f59e0b';
+            ctx.fill();
+          });
+
+          // Armored dome
+          ctx.beginPath();
+          ctx.arc(0, 2, 38, Math.PI, 0);
+          ctx.lineTo(44, 18);
+          ctx.lineTo(-44, 18);
+          ctx.closePath();
+          ctx.fillStyle = b.hitFlash > 0 ? '#ffffff' : '#334155';
+          ctx.fill();
+          ctx.strokeStyle = '#f43f5e';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          // Twin glowing eyes
+          [-16, 16].forEach(ex => {
+            ctx.beginPath();
+            ctx.arc(ex, 0, 6.5, 0, Math.PI * 2);
+            ctx.fillStyle = '#fb7185';
+            ctx.fill();
+          });
+        } else if (b.archetype === 'astro_phoenix') {
+          // Blazing Crimson-Gold Winged Phoenix Craft
+          const flap = Math.sin(b.phaseTimer * 6) * 10;
+          ctx.beginPath();
+          ctx.moveTo(0, -34);
+          ctx.lineTo(18, -10);
+          ctx.lineTo(b.radius + 4, -22 + flap);
+          ctx.lineTo(38, 18 + flap * 0.5);
+          ctx.lineTo(14, 12);
+          ctx.lineTo(0, 38);
+          ctx.lineTo(-14, 12);
+          ctx.lineTo(-38, 18 + flap * 0.5);
+          ctx.lineTo(-b.radius - 4, -22 + flap);
+          ctx.lineTo(-18, -10);
+          ctx.closePath();
+          const phGrad = ctx.createLinearGradient(0, -34, 0, 38);
+          phGrad.addColorStop(0, b.hitFlash > 0 ? '#ffffff' : '#fef08a');
+          phGrad.addColorStop(0.45, b.hitFlash > 0 ? '#ffffff' : '#ef4444');
+          phGrad.addColorStop(1, '#9a3412');
+          ctx.fillStyle = phGrad;
+          ctx.fill();
+          ctx.strokeStyle = '#fbbf24';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(0, 0, 11, 0, Math.PI * 2);
+          ctx.fillStyle = '#fef08a';
+          ctx.fill();
+        } else {
+          // Singularity Core: Black Hole Sphere + Dual Counter-Rotating Accretion Rings
+          ctx.save();
+          ctx.rotate(b.phaseTimer * 2.2);
+          ctx.strokeStyle = '#a855f7';
+          ctx.lineWidth = 4;
+          ctx.setLineDash([22, 10]);
+          ctx.beginPath();
+          ctx.arc(0, 0, b.radius - 2, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+
+          ctx.save();
+          ctx.rotate(-b.phaseTimer * 2.8);
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = 3;
+          ctx.setLineDash([14, 10]);
+          ctx.beginPath();
+          ctx.arc(0, 0, b.radius - 16, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+
+          // Event horizon core
+          ctx.beginPath();
+          ctx.arc(0, 0, 28, 0, Math.PI * 2);
+          ctx.fillStyle = b.hitFlash > 0 ? '#ffffff' : '#020617';
+          ctx.fill();
+          ctx.strokeStyle = '#e879f9';
+          ctx.lineWidth = 3;
+          ctx.stroke();
         }
         ctx.restore();
       }
 
-      // Render Ship
+      // Render Upgraded Aerospace Rocket
       ctx.save();
       ctx.translate(s.shipX, s.shipY);
       ctx.rotate(s.tilt);
@@ -1152,80 +1528,90 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
       const centerC = 4;
       const gridEntries = Object.entries(currentGrid);
 
-      let maxRowOffset = 1;
-      gridEntries.forEach(([key, part]) => {
-        if (!part) return;
-        const r = parseInt(key.split('-')[0], 10);
-        if (r - centerR > maxRowOffset) maxRowOffset = r - centerR;
-      });
-      const flameY = (maxRowOffset + 1) * cellSize;
-
+      // 1. Per-Engine Animated Mach-Diamond Exhaust Plumes
       if (!s.isDead) {
-        ctx.save();
-        const boostMult = keys.w || keys.W || keys.ArrowUp ? 1.35 : 1.0;
-        const flameGrad = ctx.createRadialGradient(0, flameY, 2, 0, flameY + 20, 32 * boostMult);
-        flameGrad.addColorStop(0, '#ffffff');
-        flameGrad.addColorStop(0.3, '#38bdf8');
-        flameGrad.addColorStop(0.7, '#f97316');
-        flameGrad.addColorStop(1, 'transparent');
-        ctx.fillStyle = flameGrad;
-        ctx.beginPath();
-        ctx.arc(0, flameY + 14, (24 + Math.random() * 8) * boostMult, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        const isBoosting = keys.w || keys.W || keys.ArrowUp;
+        const isBraking = keys.s || keys.S || keys.ArrowDown;
+        const boostMult = isBoosting ? 1.45 : isBraking ? 0.7 : 1.0;
+
+        const engineEntries = gridEntries.filter(([, part]) => part && part.category === 'engine');
+        const plumeAnchors: { x: number; y: number; shapeType: string }[] = [];
+
+        if (engineEntries.length > 0) {
+          engineEntries.forEach(([key, part]) => {
+            if (!part) return;
+            const [rStr, cStr] = key.split('-');
+            plumeAnchors.push({
+              x: (parseInt(cStr, 10) - centerC) * cellSize,
+              y: (parseInt(rStr, 10) - centerR) * cellSize + cellSize * 0.56,
+              shapeType: part.shapeType
+            });
+          });
+        } else {
+          let maxRowOffset = 0;
+          gridEntries.forEach(([key, part]) => {
+            if (!part) return;
+            const r = parseInt(key.split('-')[0], 10);
+            if (r - centerR > maxRowOffset) maxRowOffset = r - centerR;
+          });
+          plumeAnchors.push({
+            x: 0,
+            y: maxRowOffset * cellSize + cellSize * 0.55,
+            shapeType: 'engine'
+          });
+        }
+
+        plumeAnchors.forEach(anchor => {
+          const isPlasma = anchor.shapeType === 'engine_plasma' || anchor.shapeType === 'engine_cryo';
+          const isWarp = anchor.shapeType === 'engine_warp' || anchor.shapeType === 'engine_singularity';
+          const outerColor = isWarp ? 'rgba(168, 85, 247, 0.85)' : isPlasma ? 'rgba(6, 182, 212, 0.85)' : 'rgba(249, 115, 22, 0.9)';
+          const midColor = isWarp ? '#e879f9' : isPlasma ? '#67e8f9' : '#facc15';
+          const flameLen = (26 + Math.random() * 10) * boostMult;
+
+          ctx.save();
+          ctx.translate(anchor.x, anchor.y);
+
+          // Outer glow plume
+          const plumeGrad = ctx.createLinearGradient(0, 0, 0, flameLen);
+          plumeGrad.addColorStop(0, '#ffffff');
+          plumeGrad.addColorStop(0.28, midColor);
+          plumeGrad.addColorStop(0.7, outerColor);
+          plumeGrad.addColorStop(1, 'transparent');
+
+          ctx.fillStyle = plumeGrad;
+          ctx.beginPath();
+          ctx.moveTo(-7.5, 0);
+          ctx.quadraticCurveTo(-5, flameLen * 0.55, 0, flameLen);
+          ctx.quadraticCurveTo(5, flameLen * 0.55, 7.5, 0);
+          ctx.closePath();
+          ctx.fill();
+
+          // Inner Mach diamond shock core
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+          ctx.beginPath();
+          ctx.moveTo(0, 1);
+          ctx.lineTo(3.5, flameLen * 0.28);
+          ctx.lineTo(0, flameLen * 0.55);
+          ctx.lineTo(-3.5, flameLen * 0.28);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        });
       }
 
       if (s.invulnerableTimer > 0) {
-        ctx.strokeStyle = '#38bdf8';
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
         ctx.lineWidth = 2.5;
+        ctx.setLineDash([8, 5]);
         ctx.beginPath();
         ctx.arc(0, 0, 68, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.restore();
       }
 
-      gridEntries.forEach(([key, part]) => {
-        if (!part) return;
-        const [rStr, cStr] = key.split('-');
-        const offsetX = (parseInt(cStr, 10) - centerC) * cellSize;
-        const offsetY = (parseInt(rStr, 10) - centerR) * cellSize;
-        ctx.save();
-        ctx.translate(offsetX, offsetY);
-        ctx.fillStyle = part.color || '#38bdf8';
-        ctx.fillRect(-cellSize / 2 - 0.5, -cellSize / 2 - 0.5, cellSize + 1, cellSize + 1);
-        ctx.restore();
-      });
-
-      gridEntries.forEach(([key, part]) => {
-        if (!part) return;
-        const [rStr, cStr] = key.split('-');
-        const offsetX = (parseInt(cStr, 10) - centerC) * cellSize;
-        const offsetY = (parseInt(rStr, 10) - centerR) * cellSize;
-        ctx.save();
-        ctx.translate(offsetX, offsetY);
-        if (part.shapeType === 'cockpit' || part.shapeType === 'cockpit_plasma') {
-          ctx.fillStyle = part.shapeType === 'cockpit_plasma' ? '#e9d5ff' : '#bae6fd';
-          ctx.beginPath();
-          ctx.arc(0, 0, 6, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (part.shapeType === 'nose' || part.shapeType === 'nose_laser') {
-          ctx.fillStyle = part.shapeType === 'nose_laser' ? '#fef08a' : '#ffffff';
-          ctx.beginPath();
-          ctx.moveTo(0, -8);
-          ctx.lineTo(5, 5);
-          ctx.lineTo(-5, 5);
-          ctx.closePath();
-          ctx.fill();
-        } else if (part.shapeType === 'body_quantum') {
-          ctx.fillStyle = '#6ee7b7';
-          ctx.beginPath();
-          ctx.arc(0, 0, 5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      });
-
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = 1.5;
+      // 2. Render Each Aerospace Part with 3D Cylindrical Shading & True Geometry
+      const half = cellSize / 2;
       gridEntries.forEach(([key, part]) => {
         if (!part) return;
         const [rStr, cStr] = key.split('-');
@@ -1233,12 +1619,311 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
         const c = parseInt(cStr, 10);
         const offsetX = (c - centerC) * cellSize;
         const offsetY = (r - centerR) * cellSize;
+        const shape = part.shapeType;
+        const baseColor = part.color || '#cbd5e1';
+
         ctx.save();
         ctx.translate(offsetX, offsetY);
-        if (!currentGrid[`${r - 1}-${c}`]) { ctx.beginPath(); ctx.moveTo(-cellSize / 2, -cellSize / 2); ctx.lineTo(cellSize / 2, -cellSize / 2); ctx.stroke(); }
-        if (!currentGrid[`${r + 1}-${c}`]) { ctx.beginPath(); ctx.moveTo(-cellSize / 2, cellSize / 2); ctx.lineTo(cellSize / 2, cellSize / 2); ctx.stroke(); }
-        if (!currentGrid[`${r}-${c - 1}`]) { ctx.beginPath(); ctx.moveTo(-cellSize / 2, -cellSize / 2); ctx.lineTo(-cellSize / 2, cellSize / 2); ctx.stroke(); }
-        if (!currentGrid[`${r}-${c + 1}`]) { ctx.beginPath(); ctx.moveTo(cellSize / 2, -cellSize / 2); ctx.lineTo(cellSize / 2, cellSize / 2); ctx.stroke(); }
+
+        // Helper cylindrical horizontal gradient
+        const cylGrad = ctx.createLinearGradient(-half, 0, half, 0);
+        cylGrad.addColorStop(0, '#0f172a');
+        cylGrad.addColorStop(0.22, baseColor);
+        cylGrad.addColorStop(0.45, '#f8fafc');
+        cylGrad.addColorStop(0.75, baseColor);
+        cylGrad.addColorStop(1, '#1e293b');
+
+        if (
+          shape === 'nose' ||
+          shape === 'nose_laser' ||
+          shape === 'nose_stealth' ||
+          shape === 'nose_solar' ||
+          shape === 'nose_antimatter'
+        ) {
+          // Tapered aerodynamic nose cone
+          ctx.beginPath();
+          if (shape === 'nose_stealth') {
+            ctx.moveTo(0, -half - 3);
+            ctx.lineTo(half, half);
+            ctx.lineTo(-half, half);
+          } else {
+            ctx.moveTo(0, -half - 2);
+            ctx.quadraticCurveTo(half * 0.92, -half * 0.1, half, half);
+            ctx.lineTo(-half, half);
+            ctx.quadraticCurveTo(-half * 0.92, -half * 0.1, 0, -half - 2);
+          }
+          ctx.closePath();
+          ctx.fillStyle = cylGrad;
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.75)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          // Tip accent / sensor / solar panels
+          if (shape === 'nose_solar') {
+            ctx.fillStyle = '#0ea5e9';
+            ctx.fillRect(-5, -2, 10, 10);
+            ctx.strokeStyle = '#fef08a';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(-5, -2, 10, 10);
+          } else {
+            ctx.beginPath();
+            ctx.arc(0, -half + 3, 2.5, 0, Math.PI * 2);
+            ctx.fillStyle =
+              shape === 'nose_antimatter'
+                ? '#fda4af'
+                : shape === 'nose_laser'
+                  ? '#fef08a'
+                  : '#f8fafc';
+            ctx.fill();
+          }
+
+          // Bottom structural collar
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(-half, half - 3, cellSize, 3);
+        } else if (
+          shape === 'wing_left' ||
+          shape === 'wing_jet_left' ||
+          shape === 'wing_stealth_left' ||
+          shape === 'wing_solar_left'
+        ) {
+          // Swept Delta Port Wing (flush to right edge -> attached to fuselage)
+          ctx.beginPath();
+          if (shape === 'wing_stealth_left') {
+            ctx.moveTo(half, -half + 1);
+            ctx.lineTo(-half - 2, half - 2);
+            ctx.lineTo(-half + 4, half + 2);
+            ctx.lineTo(half, half);
+          } else {
+            ctx.moveTo(half, -half + 2);
+            ctx.lineTo(-half - 1, half - 3);
+            ctx.lineTo(-half - 1, half);
+            ctx.lineTo(half, half);
+          }
+          ctx.closePath();
+          const wingGrad = ctx.createLinearGradient(-half, -half, half, half);
+          wingGrad.addColorStop(0, baseColor);
+          wingGrad.addColorStop(1, '#1e293b');
+          ctx.fillStyle = wingGrad;
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(203, 213, 225, 0.7)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          // Leading-edge specular stripe & solar grid
+          if (shape === 'wing_solar_left') {
+            ctx.strokeStyle = 'rgba(253, 224, 71, 0.7)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(2, 2);
+            ctx.lineTo(10, 2);
+            ctx.moveTo(0, 6);
+            ctx.lineTo(10, 6);
+            ctx.stroke();
+          }
+
+          // Port Wingtip Navigation Light (Red)
+          ctx.beginPath();
+          ctx.arc(-half + 1, half - 2, 2.3, 0, Math.PI * 2);
+          ctx.fillStyle = shape === 'wing_jet_left' ? '#f472b6' : '#ef4444';
+          ctx.fill();
+        } else if (
+          shape === 'wing_right' ||
+          shape === 'wing_jet_right' ||
+          shape === 'wing_stealth_right' ||
+          shape === 'wing_solar_right'
+        ) {
+          // Swept Delta Starboard Wing (flush to left edge)
+          ctx.beginPath();
+          if (shape === 'wing_stealth_right') {
+            ctx.moveTo(-half, -half + 1);
+            ctx.lineTo(half + 2, half - 2);
+            ctx.lineTo(half - 4, half + 2);
+            ctx.lineTo(-half, half);
+          } else {
+            ctx.moveTo(-half, -half + 2);
+            ctx.lineTo(half + 1, half - 3);
+            ctx.lineTo(half + 1, half);
+            ctx.lineTo(-half, half);
+          }
+          ctx.closePath();
+          const wingGrad = ctx.createLinearGradient(half, -half, -half, half);
+          wingGrad.addColorStop(0, baseColor);
+          wingGrad.addColorStop(1, '#1e293b');
+          ctx.fillStyle = wingGrad;
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(203, 213, 225, 0.7)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          if (shape === 'wing_solar_right') {
+            ctx.strokeStyle = 'rgba(253, 224, 71, 0.7)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(-2, 2);
+            ctx.lineTo(-10, 2);
+            ctx.moveTo(0, 6);
+            ctx.lineTo(-10, 6);
+            ctx.stroke();
+          }
+
+          // Starboard Wingtip Navigation Light (Green / Cyan)
+          ctx.beginPath();
+          ctx.arc(half - 1, half - 2, 2.3, 0, Math.PI * 2);
+          ctx.fillStyle = shape === 'wing_jet_right' ? '#38bdf8' : '#22c55e';
+          ctx.fill();
+        } else if (shape === 'wing_canard') {
+          // Center dual stabilizer hull + side fins
+          ctx.fillStyle = cylGrad;
+          ctx.fillRect(-half + 3, -half, cellSize - 6, cellSize);
+          ctx.fillStyle = baseColor;
+          ctx.beginPath();
+          ctx.moveTo(-half + 3, -4);
+          ctx.lineTo(-half - 5, 6);
+          ctx.lineTo(-half + 3, 8);
+          ctx.closePath();
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(half - 3, -4);
+          ctx.lineTo(half + 5, 6);
+          ctx.lineTo(half - 3, 8);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(-half + 3, -half, cellSize - 6, cellSize);
+        } else if (
+          shape === 'engine' ||
+          shape === 'engine_plasma' ||
+          shape === 'engine_afterburner' ||
+          shape === 'engine_cryo' ||
+          shape === 'engine_nuclear' ||
+          shape === 'engine_warp' ||
+          shape === 'engine_singularity'
+        ) {
+          // Gimbal top mount collar
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(-half + 2, -half, cellSize - 4, 6);
+
+          // Flared ribbed rocket bell nozzle
+          ctx.beginPath();
+          ctx.moveTo(-half + 4, -half + 6);
+          ctx.lineTo(half - 4, -half + 6);
+          ctx.lineTo(half - 1, half);
+          ctx.lineTo(-half + 1, half);
+          ctx.closePath();
+          const bellGrad = ctx.createLinearGradient(-half, 0, half, 0);
+          bellGrad.addColorStop(0, '#0f172a');
+          bellGrad.addColorStop(0.35, baseColor);
+          bellGrad.addColorStop(0.55, '#94a3b8');
+          bellGrad.addColorStop(1, '#0f172a');
+          ctx.fillStyle = bellGrad;
+          ctx.fill();
+          ctx.strokeStyle = '#64748b';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          // Cooling ribs across bell
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.7)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(-half + 3, 0);
+          ctx.lineTo(half - 3, 0);
+          ctx.moveTo(-half + 2, 6);
+          ctx.lineTo(half - 2, 6);
+          ctx.stroke();
+
+          // Glowing throat rim at nozzle exit
+          ctx.fillStyle =
+            shape === 'engine_plasma' || shape === 'engine_cryo'
+              ? '#22d3ee'
+              : shape === 'engine_warp' || shape === 'engine_singularity'
+                ? '#d946ef'
+                : '#fb923c';
+          ctx.fillRect(-half + 3, half - 2.5, cellSize - 6, 2.5);
+        } else if (
+          shape === 'cockpit' ||
+          shape === 'cockpit_plasma' ||
+          shape === 'cockpit_commander' ||
+          shape === 'cockpit_cyber'
+        ) {
+          // Cylindrical 3D Cockpit Hull
+          ctx.fillStyle = cylGrad;
+          ctx.fillRect(-half, -half, cellSize, cellSize);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(-half, -half, cellSize, 2.5);
+          ctx.fillRect(-half, half - 2.5, cellSize, 2.5);
+
+          // Recessed Canopy / Visor
+          if (shape === 'cockpit_cyber') {
+            ctx.fillStyle = '#083344';
+            ctx.fillRect(-7, -5, 14, 10);
+            ctx.fillStyle = '#22d3ee';
+            ctx.fillRect(-5, -2, 10, 4);
+          } else {
+            ctx.beginPath();
+            ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+            ctx.fillStyle = shape === 'cockpit_plasma' ? '#c084fc' : '#0284c7';
+            ctx.fill();
+            ctx.strokeStyle = '#e0f2fe';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            // Specular glass highlight streak
+            ctx.beginPath();
+            ctx.arc(-2, -2, 2.2, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+            ctx.fill();
+          }
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.7)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(-half, -half, cellSize, cellSize);
+        } else {
+          // Body / Fuel Tank / Core Cylindrical Hull
+          ctx.fillStyle = cylGrad;
+          ctx.fillRect(-half, -half, cellSize, cellSize);
+
+          // Upper & Lower metallic bulkhead seams
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+          ctx.fillRect(-half, -half, cellSize, 2.5);
+          ctx.fillRect(-half, half - 2.5, cellSize, 2.5);
+
+          // Vertical cryogenic fuel line accents
+          ctx.fillStyle = 'rgba(51, 65, 85, 0.65)';
+          ctx.fillRect(-half + 3, -half + 3, 2, cellSize - 6);
+          ctx.fillRect(half - 5, -half + 3, 2, cellSize - 6);
+
+          if (shape === 'body_quantum' || shape === 'body_reactor' || shape === 'body_starforge' || shape === 'body_cryo') {
+            ctx.beginPath();
+            ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+            ctx.fillStyle =
+              shape === 'body_reactor'
+                ? '#fb923c'
+                : shape === 'body_starforge'
+                  ? '#fef08a'
+                  : shape === 'body_cryo'
+                    ? '#38bdf8'
+                    : '#34d399';
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          } else if (shape === 'body_titan' || shape === 'body_obsidian') {
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(-5, -5);
+            ctx.lineTo(5, 5);
+            ctx.moveTo(5, -5);
+            ctx.lineTo(-5, 5);
+            ctx.stroke();
+          }
+
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.65)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(-half, -half, cellSize, cellSize);
+        }
+
         ctx.restore();
       });
 

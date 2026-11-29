@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { User } from 'firebase/auth';
 import {
   Rocket,
   Plane,
@@ -11,7 +12,9 @@ import {
   Zap,
   Bomb,
   ArrowUpCircle,
-  Wrench
+  Wrench,
+  UserCircle2,
+  Cloud
 } from 'lucide-react';
 import { GridPartItem, ShipUpgrades } from '../types';
 import { GRID_PART_CATALOG, getUpgradeCost, computeShipStats } from '../partCatalog';
@@ -29,105 +32,203 @@ interface VABGridBuilderProps {
   setOwnedPartIds: React.Dispatch<React.SetStateAction<string[]>>;
   upgrades: ShipUpgrades;
   setUpgrades: React.Dispatch<React.SetStateAction<ShipUpgrades>>;
+  user: User | null;
+  pilotName: string;
+  onOpenAccount: () => void;
 }
 
 export const renderPartVectorSvg = (shapeType: string, color: string) => {
   switch (shapeType) {
     case 'nose':
       return (
-        <svg className="w-7 h-7" viewBox="0 0 32 32">
-          <polygon points="16,2 28,30 4,30" fill={color} stroke="#1e293b" strokeWidth="2" />
-          <line x1="16" y1="8" x2="16" y2="24" stroke="#ffffff" strokeWidth="1.5" opacity="0.6" />
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <polygon points="16,2 27,29 5,29" fill={color} stroke="#1e293b" strokeWidth="1.5" />
+          <polygon points="16,2 16,29 9,29" fill="#ffffff" opacity="0.25" />
+          <rect x="4" y="27" width="24" height="3" rx="1" fill="#94a3b8" />
         </svg>
       );
     case 'nose_laser':
       return (
-        <svg className="w-7 h-7" viewBox="0 0 32 32">
-          <polygon points="16,1 29,30 3,30" fill={color} stroke="#78350f" strokeWidth="2" />
-          <polygon points="16,7 22,25 10,25" fill="#fef08a" opacity="0.8" />
-          <line x1="16" y1="1" x2="16" y2="28" stroke="#ffffff" strokeWidth="1.5" />
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <polygon points="16,1 28,29 4,29" fill={color} stroke="#78350f" strokeWidth="1.5" />
+          <polygon points="16,6 21,25 11,25" fill="#fef08a" opacity="0.85" />
+          <circle cx="16" cy="4" r="1.8" fill="#ffffff" />
+          <rect x="4" y="27" width="24" height="3" rx="1" fill="#fbbf24" />
+        </svg>
+      );
+    case 'nose_stealth':
+      return (
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <polygon points="16,1 28,29 16,25 4,29" fill={color} stroke="#0f172a" strokeWidth="1.5" />
+          <polygon points="16,1 16,25 7,28" fill="#64748b" opacity="0.45" />
+          <line x1="16" y1="3" x2="16" y2="24" stroke="#38bdf8" strokeWidth="1.2" />
+        </svg>
+      );
+    case 'nose_solar':
+      return (
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <polygon points="16,2 27,29 5,29" fill={color} stroke="#713f12" strokeWidth="1.5" />
+          <circle cx="16" cy="18" r="4.5" fill="#fef9c3" stroke="#ca8a04" strokeWidth="1.2" />
+          <rect x="5" y="27" width="22" height="3" fill="#eab308" />
+        </svg>
+      );
+    case 'nose_antimatter':
+      return (
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <polygon points="16,1 29,29 3,29" fill={color} stroke="#881337" strokeWidth="1.5" />
+          <polygon points="16,7 22,26 10,26" fill="#fda4af" opacity="0.7" />
+          <circle cx="16" cy="17" r="3.5" fill="#ffffff" />
         </svg>
       );
     case 'cockpit':
       return (
-        <svg className="w-7 h-7" viewBox="0 0 32 32">
-          <rect x="6" y="4" width="20" height="24" rx="6" fill={color} stroke="#1e293b" strokeWidth="2" />
-          <path d="M10,10 Q16,6 22,10 L20,18 Q16,14 12,18 Z" fill="#bae6fd" stroke="#0284c7" strokeWidth="1.5" />
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <rect x="5" y="2" width="22" height="28" rx="4" fill={color} stroke="#0f172a" strokeWidth="1.5" />
+          <rect x="5" y="2" width="6" height="28" fill="#ffffff" opacity="0.22" />
+          <path d="M9,9 Q16,4 23,9 L21,21 Q16,18 11,21 Z" fill="#0c4a6e" stroke="#e0f2fe" strokeWidth="1.4" />
+          <path d="M11,10 L15,8 L13,17 L11,17 Z" fill="#e0f2fe" opacity="0.6" />
         </svg>
       );
     case 'cockpit_plasma':
       return (
-        <svg className="w-7 h-7" viewBox="0 0 32 32">
-          <rect x="5" y="3" width="22" height="26" rx="7" fill={color} stroke="#3b0764" strokeWidth="2" />
-          <circle cx="16" cy="14" r="6" fill="#e9d5ff" stroke="#7e22ce" strokeWidth="1.5" />
-          <circle cx="16" cy="14" r="2.5" fill="#ffffff" />
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <rect x="4" y="2" width="24" height="28" rx="5" fill={color} stroke="#3b0764" strokeWidth="1.5" />
+          <rect x="4" y="2" width="7" height="28" rx="2" fill="#ffffff" opacity="0.2" />
+          <circle cx="16" cy="14" r="6.5" fill="#1e1b4b" stroke="#e9d5ff" strokeWidth="1.5" />
+          <circle cx="16" cy="14" r="3.5" fill="#c084fc" />
+        </svg>
+      );
+    case 'cockpit_commander':
+      return (
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <rect x="4" y="2" width="24" height="28" rx="3" fill={color} stroke="#1e3a8a" strokeWidth="1.5" />
+          <polygon points="8,8 24,8 22,19 10,19" fill="#0f172a" stroke="#93c5fd" strokeWidth="1.4" />
+          <line x1="16" y1="8" x2="16" y2="19" stroke="#93c5fd" strokeWidth="1" />
+          <rect x="6" y="23" width="20" height="3" fill="#fbbf24" />
+        </svg>
+      );
+    case 'cockpit_cyber':
+      return (
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <rect x="4" y="2" width="24" height="28" rx="4" fill={color} stroke="#164e63" strokeWidth="1.5" />
+          <rect x="8" y="9" width="16" height="10" rx="2" fill="#0f172a" stroke="#67e8f9" strokeWidth="1.5" />
+          <line x1="10" y1="14" x2="22" y2="14" stroke="#22d3ee" strokeWidth="2" />
         </svg>
       );
     case 'body':
+    case 'body_alloy':
       return (
-        <svg className="w-7 h-7" viewBox="0 0 32 32">
-          <rect x="6" y="2" width="20" height="28" rx="3" fill={color} stroke="#1e293b" strokeWidth="2" />
-          <line x1="6" y1="16" x2="26" y2="16" stroke="#94a3b8" strokeWidth="1.5" />
-          <line x1="12" y1="6" x2="20" y2="6" stroke="#cbd5e1" strokeWidth="1.5" />
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <rect x="5" y="2" width="22" height="28" rx="2" fill={color} stroke="#334155" strokeWidth="1.5" />
+          <rect x="5" y="2" width="6" height="28" fill="#ffffff" opacity="0.3" />
+          <rect x="5" y="13" width="22" height="4" fill={shapeType === 'body_alloy' ? '#0284c7' : '#f97316'} opacity="0.85" />
         </svg>
       );
     case 'body_titan':
+    case 'body_obsidian':
       return (
-        <svg className="w-7 h-7" viewBox="0 0 32 32">
-          <rect x="5" y="2" width="22" height="28" rx="3" fill={color} stroke="#0f172a" strokeWidth="2" />
-          <polygon points="8,8 24,8 21,24 11,24" fill="#334155" stroke="#94a3b8" strokeWidth="1" />
-          <line x1="16" y1="4" x2="16" y2="28" stroke="#cbd5e1" strokeWidth="1.5" />
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <rect x="4" y="2" width="24" height="28" rx="2" fill={color} stroke="#0f172a" strokeWidth="1.5" />
+          <rect x="4" y="2" width="6" height="28" fill="#94a3b8" opacity="0.25" />
+          <polygon points="8,7 24,7 21,25 11,25" fill="#0f172a" stroke={shapeType === 'body_obsidian' ? '#f43f5e' : '#cbd5e1'} strokeWidth="1.2" />
+          <line x1="16" y1="3" x2="16" y2="29" stroke={shapeType === 'body_obsidian' ? '#fb7185' : '#38bdf8'} strokeWidth="1.2" />
         </svg>
       );
     case 'body_quantum':
+    case 'body_cryo':
+    case 'body_reactor':
+    case 'body_starforge': {
+      const innerColor =
+        shapeType === 'body_cryo'
+          ? '#bae6fd'
+          : shapeType === 'body_reactor'
+          ? '#fed7aa'
+          : shapeType === 'body_starforge'
+          ? '#fef08a'
+          : '#6ee7b7';
       return (
-        <svg className="w-7 h-7" viewBox="0 0 32 32">
-          <rect x="5" y="2" width="22" height="28" rx="4" fill={color} stroke="#064e3b" strokeWidth="2" />
-          <circle cx="16" cy="16" r="6" fill="#6ee7b7" />
-          <circle cx="16" cy="16" r="3" fill="#ffffff" />
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <rect x="4" y="2" width="24" height="28" rx="3" fill={color} stroke="#0f172a" strokeWidth="1.5" />
+          <rect x="4" y="2" width="6" height="28" fill="#ffffff" opacity="0.22" />
+          <circle cx="16" cy="16" r="7" fill="#0f172a" stroke={innerColor} strokeWidth="1.5" />
+          <circle cx="16" cy="16" r="3.5" fill={innerColor} />
         </svg>
       );
+    }
     case 'wing_left':
+    case 'wing_stealth_left':
+    case 'wing_solar_left':
+    case 'wing_jet_left': {
+      const trim =
+        shapeType === 'wing_jet_left'
+          ? '#fbcfe8'
+          : shapeType === 'wing_stealth_left'
+          ? '#38bdf8'
+          : '#7dd3fc';
       return (
-        <svg className="w-7 h-7" viewBox="0 0 32 32">
-          <polygon points="30,8 6,18 30,26" fill={color} stroke="#1e293b" strokeWidth="2" />
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <polygon points="30,4 3,20 11,27 30,27" fill={color} stroke="#0f172a" strokeWidth="1.5" />
+          <line x1="29" y1="7" x2="5" y2="20" stroke={trim} strokeWidth="1.5" />
+          <circle cx="5" cy="21" r="2" fill={shapeType === 'wing_jet_left' ? '#38bdf8' : '#ef4444'} />
         </svg>
       );
+    }
     case 'wing_right':
+    case 'wing_stealth_right':
+    case 'wing_solar_right':
+    case 'wing_jet_right': {
+      const trim =
+        shapeType === 'wing_jet_right'
+          ? '#fbcfe8'
+          : shapeType === 'wing_stealth_right'
+          ? '#38bdf8'
+          : '#7dd3fc';
       return (
-        <svg className="w-7 h-7" viewBox="0 0 32 32">
-          <polygon points="2,8 26,18 2,26" fill={color} stroke="#1e293b" strokeWidth="2" />
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <polygon points="2,4 29,20 21,27 2,27" fill={color} stroke="#0f172a" strokeWidth="1.5" />
+          <line x1="3" y1="7" x2="27" y2="20" stroke={trim} strokeWidth="1.5" />
+          <circle cx="27" cy="21" r="2" fill={shapeType === 'wing_jet_right' ? '#38bdf8' : '#22c55e'} />
         </svg>
       );
-    case 'wing_jet_left':
+    }
+    case 'wing_canard':
       return (
-        <svg className="w-7 h-7" viewBox="0 0 32 32">
-          <polygon points="30,4 3,20 14,28 30,26" fill={color} stroke="#831843" strokeWidth="2" />
-          <line x1="28" y1="14" x2="10" y2="21" stroke="#fbcfe8" strokeWidth="1.5" />
-        </svg>
-      );
-    case 'wing_jet_right':
-      return (
-        <svg className="w-7 h-7" viewBox="0 0 32 32">
-          <polygon points="2,4 29,20 18,28 2,26" fill={color} stroke="#831843" strokeWidth="2" />
-          <line x1="4" y1="14" x2="22" y2="21" stroke="#fbcfe8" strokeWidth="1.5" />
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <polygon points="16,4 30,22 16,18 2,22" fill={color} stroke="#881337" strokeWidth="1.5" />
+          <rect x="12" y="4" width="8" height="24" rx="2" fill="#e2e8f0" stroke="#334155" strokeWidth="1.2" />
         </svg>
       );
     case 'engine':
+    case 'engine_afterburner':
+    case 'engine_nuclear':
       return (
-        <svg className="w-7 h-7" viewBox="0 0 32 32">
-          <polygon points="8,4 24,4 28,26 4,26" fill={color} stroke="#1e293b" strokeWidth="2" />
-          <ellipse cx="16" cy="26" rx="10" ry="3" fill="#f97316" />
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <rect x="8" y="2" width="16" height="5" rx="1" fill="#475569" />
+          <polygon points="9,7 23,7 28,24 4,24" fill={color} stroke="#0f172a" strokeWidth="1.5" />
+          <line x1="7" y1="15" x2="25" y2="15" stroke="#94a3b8" strokeWidth="1.5" />
+          <ellipse cx="16" cy="25" rx="9" ry="3.5" fill="#f97316" />
+          <ellipse cx="16" cy="25" rx="5" ry="2" fill="#fef08a" />
         </svg>
       );
     case 'engine_plasma':
+    case 'engine_cryo':
+    case 'engine_warp':
+    case 'engine_singularity': {
+      const exhaust =
+        shapeType === 'engine_warp'
+          ? '#e879f9'
+          : shapeType === 'engine_singularity'
+          ? '#a855f7'
+          : '#38bdf8';
       return (
-        <svg className="w-7 h-7" viewBox="0 0 32 32">
-          <polygon points="7,3 25,3 29,25 3,25" fill={color} stroke="#164e63" strokeWidth="2" />
-          <ellipse cx="16" cy="26" rx="11" ry="3.5" fill="#38bdf8" />
-          <ellipse cx="16" cy="26" rx="6" ry="2" fill="#ffffff" />
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <rect x="7" y="2" width="18" height="5" rx="1" fill="#1e293b" />
+          <polygon points="8,7 24,7 29,24 3,24" fill={color} stroke="#0f172a" strokeWidth="1.5" />
+          <ellipse cx="16" cy="25" rx="10" ry="3.5" fill={exhaust} />
+          <ellipse cx="16" cy="25" rx="5.5" ry="2" fill="#ffffff" />
         </svg>
       );
+    }
     default:
       return <div className="w-6 h-6 rounded" style={{ backgroundColor: color }} />;
   }
@@ -143,7 +244,10 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
   ownedPartIds,
   setOwnedPartIds,
   upgrades,
-  setUpgrades
+  setUpgrades,
+  user,
+  pilotName,
+  onOpenAccount
 }) => {
   const [sidebarMode, setSidebarMode] = useState<'parts' | 'upgrades'>('parts');
   const [selectedPart, setSelectedPart] = useState<GridPartItem>(GRID_PART_CATALOG[0]);
@@ -345,7 +449,7 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-5 shrink-0">
+        <div className="flex items-center gap-4 shrink-0">
           <div className="flex items-center gap-3 font-mono tabular-nums text-xs text-slate-300 whitespace-nowrap">
             <span className="text-amber-400 flex items-center gap-1.5 font-semibold">
               <Coins className="w-4 h-4" />
@@ -357,6 +461,19 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
               {trophies}
             </span>
           </div>
+
+          <button
+            onClick={onOpenAccount}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              user
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
+                : 'bg-cyan-500/15 border-cyan-500/40 text-cyan-200 hover:bg-cyan-500/25'
+            }`}
+          >
+            {user ? <Cloud className="w-3.5 h-3.5" /> : <UserCircle2 className="w-3.5 h-3.5" />}
+            {user ? (pilotName || user.email || 'Tài Khoản') : 'Tạo Tài Khoản · Gmail'}
+          </button>
+
           <button
             onClick={onLaunch}
             disabled={stats.partCount === 0}

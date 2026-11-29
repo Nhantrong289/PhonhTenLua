@@ -1,0 +1,101 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Hồ sơ người chơi CosmoCraft 3D lưu trữ vàng, cúp, linh kiện sở hữu, nâng cấp và thiết kế tàu.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID của chủ sở hữu.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Tên phi công hiển thị trong game.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "gold": {
+          "type": "number",
+          "description": "Số vàng hiện có của người chơi."
+        },
+        "trophies": {
+          "type": "number",
+          "description": "Số cúp chiến thắng đạt được."
+        },
+        "ownedPartIds": {
+          "type": "array",
+          "description": "Danh sách mã linh kiện đã mở khóa."
+        },
+        "upgrades": {
+          "type": "object",
+          "description": "Cấp độ nâng cấp tàu (armorLevel, engineLevel, bombLevel, goldLevel)."
+        },
+        "gridLayout": {
+          "type": "object",
+          "description": "Bản đồ ô lưới 9x11 ánh xạ vị trí ô tới mã linh kiện."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Thời điểm tạo tài khoản trên máy chủ."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Thời điểm đồng bộ dữ liệu gần nhất."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "gold",
+        "trophies",
+        "ownedPartIds",
+        "upgrades",
+        "gridLayout",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Bảng xếp hạng công khai chỉ chứa tên phi công và thành tích cúp.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "trophies": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "trophies", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Dữ liệu tài khoản và tiến trình cá nhân của từng người chơi."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Bảng xếp hạng thành tích công khai không chứa thông tin nhạy cảm."
+    }
+  }
+}

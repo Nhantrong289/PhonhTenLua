@@ -76,17 +76,37 @@ export interface MissionObjective {
 export type GridPartShape =
   | 'nose'
   | 'nose_laser'
+  | 'nose_stealth'
+  | 'nose_solar'
+  | 'nose_antimatter'
   | 'cockpit'
   | 'cockpit_plasma'
+  | 'cockpit_commander'
+  | 'cockpit_cyber'
   | 'body'
   | 'body_titan'
   | 'body_quantum'
+  | 'body_alloy'
+  | 'body_cryo'
+  | 'body_reactor'
+  | 'body_obsidian'
+  | 'body_starforge'
   | 'wing_left'
   | 'wing_right'
   | 'wing_jet_left'
   | 'wing_jet_right'
+  | 'wing_stealth_left'
+  | 'wing_stealth_right'
+  | 'wing_solar_left'
+  | 'wing_solar_right'
+  | 'wing_canard'
   | 'engine'
-  | 'engine_plasma';
+  | 'engine_plasma'
+  | 'engine_afterburner'
+  | 'engine_cryo'
+  | 'engine_nuclear'
+  | 'engine_warp'
+  | 'engine_singularity';
 
 export interface GridPartItem {
   id: string;
