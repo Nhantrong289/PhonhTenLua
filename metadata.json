@@ -1,0 +1,6 @@
+{
+  "name": "CosmoCraft: Advanced Rocket & Orbital Sandbox",
+  "description": "Design rockets, manage orbital mechanics, and explore the solar system in a realistic aerospace engineering simulator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
