@@ -23,6 +23,7 @@ import {
 interface AccountModalProps {
   isOpen: boolean;
   onClose: () => void;
+  canClose?: boolean;
   user: User | null;
   pilotName: string;
   needsRegistration: boolean;
@@ -42,6 +43,7 @@ interface AccountModalProps {
 export const AccountModal: React.FC<AccountModalProps> = ({
   isOpen,
   onClose,
+  canClose = true,
   user,
   pilotName,
   needsRegistration,
@@ -122,8 +124,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const displayError = localError || syncError;
 
   return (
-    <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl flex flex-col gap-4 text-white">
+    <div
+      className={
+        canClose
+          ? 'fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4'
+          : 'relative z-10 w-full max-w-md'
+      }
+    >
+      <div className="bg-slate-900/95 border border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl flex flex-col gap-4 text-white">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 pb-4">
           <div className="flex items-center gap-2.5">
@@ -143,13 +151,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-            aria-label="Đóng"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {canClose && (
+            <button
+              onClick={onClose}
+              className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              aria-label="Đóng"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {displayError && (
@@ -334,6 +344,15 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             >
               <UserPlus className="w-4 h-4" />
               {isSyncing ? 'Đang tạo tài khoản...' : 'Xác Nhận Tạo Tài Khoản'}
+            </button>
+            <button
+              type="button"
+              onClick={onSignOut}
+              disabled={isSyncing}
+              className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Đổi Tài Khoản Gmail Khác
             </button>
           </form>
         ) : (

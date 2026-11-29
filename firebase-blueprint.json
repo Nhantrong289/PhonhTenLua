@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Hồ sơ người chơi CosmoCraft 3D lưu trữ vàng, cúp, linh kiện sở hữu, nâng cấp và thiết kế tàu.",
+      "description": "Hồ sơ người chơi CosmoCraft lưu trữ vàng, cúp, linh kiện sở hữu, nâng cấp, thiết kế tàu, tiến trình nhiệm vụ và hành tinh đã khám phá.",
       "type": "object",
       "properties": {
         "uid": {
@@ -24,7 +24,7 @@
         },
         "trophies": {
           "type": "number",
-          "description": "Số cúp chiến thắng đạt được."
+          "description": "Số cúp chiến thắng và điểm thưởng đạt được."
         },
         "ownedPartIds": {
           "type": "array",
@@ -37,6 +37,30 @@
         "gridLayout": {
           "type": "object",
           "description": "Bản đồ ô lưới 9x11 ánh xạ vị trí ô tới mã linh kiện."
+        },
+        "claimedMissionIds": {
+          "type": "array",
+          "description": "Danh sách mã nhiệm vụ đã hoàn thành và nhận thưởng."
+        },
+        "exploredPlanetIds": {
+          "type": "array",
+          "description": "Danh sách mã các hành tinh trong Hệ Mặt Trời đã khám phá."
+        },
+        "bestAltitude": {
+          "type": "number",
+          "description": "Độ cao lớn nhất đã đạt được (mét)."
+        },
+        "bestThrust": {
+          "type": "number",
+          "description": "Lực đẩy tên lửa lớn nhất đã phóng (kN)."
+        },
+        "flightsCompleted": {
+          "type": "number",
+          "description": "Tổng số chuyến bay hoàn thành."
+        },
+        "launchedSuccessfully": {
+          "type": "boolean",
+          "description": "Đã từng phóng tên lửa thành công hay chưa."
         },
         "createdAt": {
           "type": "string",
@@ -91,7 +115,7 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Dữ liệu tài khoản và tiến trình cá nhân của từng người chơi."
+      "description": "Dữ liệu tài khoản, lắp ráp tên lửa và tiến trình nhiệm vụ của từng người chơi."
     },
     "/leaderboard/{userId}": {
       "schema": { "$ref": "#/entities/LeaderboardEntry" },

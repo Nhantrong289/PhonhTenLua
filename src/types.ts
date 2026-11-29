@@ -1,12 +1,12 @@
-export type PartType = 
-  | 'command' 
-  | 'parachute' 
-  | 'tank_small' 
-  | 'tank_large' 
+export type PartType =
+  | 'command'
+  | 'parachute'
+  | 'tank_small'
+  | 'tank_large'
   | 'tank_heavy'
-  | 'decoupler' 
-  | 'engine_vacuum' 
-  | 'engine_booster' 
+  | 'decoupler'
+  | 'engine_vacuum'
+  | 'engine_booster'
   | 'engine_ion'
   | 'fins'
   | 'fins_delta'
@@ -22,11 +22,11 @@ export interface PartDefinition {
   id: PartType;
   name: string;
   category: 'command' | 'fuel' | 'engine' | 'aerodynamic' | 'utility';
-  mass: number; // tons
-  cost: number; // $
-  thrust?: number; // kN
-  isp?: number; // seconds
-  fuelCapacity?: number; // tons
+  mass: number;
+  cost: number;
+  thrust?: number;
+  isp?: number;
+  fuelCapacity?: number;
   dragCoefficient: number;
   description: string;
 }
@@ -43,25 +43,25 @@ export interface RocketStage {
 }
 
 export interface FlightTelemetry {
-  altitude: number; // meters above sea level
-  speed: number; // m/s surface
-  orbitalSpeed: number; // m/s orbital
-  verticalSpeed: number; // m/s
-  downrange: number; // meters
-  dynamicPressure: number; // kPa
+  altitude: number;
+  speed: number;
+  orbitalSpeed: number;
+  verticalSpeed: number;
+  downrange: number;
+  dynamicPressure: number;
   gForce: number;
-  throttle: number; // 0.0 to 1.0
+  throttle: number;
   stage: number;
-  fuelRemaining: number; // percentage 0-100
+  fuelRemaining: number;
   totalFuelTons: number;
   maxFuelTons: number;
-  apoapsis: number; // meters
-  periapsis: number; // meters
-  pitch: number; // degrees
-  yaw: number; // degrees
+  apoapsis: number;
+  periapsis: number;
+  pitch: number;
+  yaw: number;
   isOrbital: boolean;
   isAtmosphere: boolean;
-  reentryHeat: number; // 0 to 100
+  reentryHeat: number;
   status: 'ground' | 'launching' | 'suborbital' | 'orbit' | 'reentry' | 'crashed' | 'landed';
 }
 
@@ -72,6 +72,8 @@ export interface MissionObjective {
   completed: boolean;
   check: (telemetry: FlightTelemetry, flightState: string) => boolean;
 }
+
+export type GridPartCategory = 'cockpit' | 'body' | 'fuel' | 'wing' | 'engine';
 
 export type GridPartShape =
   | 'nose'
@@ -91,6 +93,7 @@ export type GridPartShape =
   | 'body_reactor'
   | 'body_obsidian'
   | 'body_starforge'
+  | 'fuel_compact'
   | 'wing_left'
   | 'wing_right'
   | 'wing_jet_left'
@@ -114,9 +117,13 @@ export interface GridPartItem {
   type: PartType;
   color: string;
   shapeType: GridPartShape;
-  category: 'cockpit' | 'body' | 'wing' | 'engine';
+  category: GridPartCategory;
   price: number;
   unlockedByDefault?: boolean;
+  mass: number;
+  thrustBonus: number;
+  fuelCapacity: number;
+  stabilityBonus: number;
   hpBonus: number;
   speedBonus: number;
   bombDamageBonus: number;
@@ -128,4 +135,72 @@ export interface ShipUpgrades {
   engineLevel: number;
   bombLevel: number;
   goldLevel: number;
+}
+
+export interface ShipReadinessCheck {
+  hasCockpit: boolean;
+  hasBody: boolean;
+  hasFuel: boolean;
+  hasEngine: boolean;
+  hasWing: boolean;
+  missingRequired: string[];
+  isReadyToLaunch: boolean;
+}
+
+export interface ComputedShipStats {
+  partCount: number;
+  totalMass: number;
+  totalThrust: number;
+  totalFuel: number;
+  stability: number;
+  twr: number;
+  flyabilityScore: number;
+  flyabilityLabel: string;
+  maxHp: number;
+  maneuverSpeed: number;
+  bombDamage: number;
+  goldMultiplier: number;
+  readiness: ShipReadinessCheck;
+}
+
+export interface PlanetInfo {
+  id: string;
+  name: string;
+  englishName: string;
+  typeLabel: string;
+  distanceAU: string;
+  diameterKm: string;
+  temperature: string;
+  orbitalPeriod: string;
+  gravity: string;
+  moons: string;
+  radiusPx: number;
+  orbitIndex: number;
+  primaryColor: string;
+  secondaryColor: string;
+  hasRings?: boolean;
+  isStar?: boolean;
+  unlockAltitude: number;
+  exploreRewardGold: number;
+  summary: string;
+}
+
+export interface GameMission {
+  id: string;
+  title: string;
+  description: string;
+  category: 'launch' | 'altitude' | 'thrust' | 'flight' | 'explore';
+  targetValue: number;
+  unit: string;
+  rewardGold: number;
+  rewardTrophies: number;
+  rewardPartId?: string;
+}
+
+export interface MissionProgressSnapshot {
+  launchedSuccessfully: boolean;
+  bestAltitude: number;
+  bestThrust: number;
+  flightsCompleted: number;
+  exploredPlanetCount: number;
 }

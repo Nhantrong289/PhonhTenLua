@@ -40,6 +40,23 @@ service cloud.firestore {
         && up.goldLevel is int && up.goldLevel >= 1 && up.goldLevel <= 8;
     }
 
+    function isValidOptionalMissionFields(data) {
+      return (!('claimedMissionIds' in data) || (
+          data.claimedMissionIds is list
+          && data.claimedMissionIds.size() <= 30
+          && (data.claimedMissionIds.size() == 0 || data.claimedMissionIds[0] is string)
+        ))
+        && (!('exploredPlanetIds' in data) || (
+          data.exploredPlanetIds is list
+          && data.exploredPlanetIds.size() <= 12
+          && (data.exploredPlanetIds.size() == 0 || data.exploredPlanetIds[0] is string)
+        ))
+        && (!('bestAltitude' in data) || (data.bestAltitude is number && data.bestAltitude >= 0 && data.bestAltitude <= 100000000))
+        && (!('bestThrust' in data) || (data.bestThrust is number && data.bestThrust >= 0 && data.bestThrust <= 10000000))
+        && (!('flightsCompleted' in data) || (data.flightsCompleted is int && data.flightsCompleted >= 0 && data.flightsCompleted <= 1000000))
+        && (!('launchedSuccessfully' in data) || (data.launchedSuccessfully is bool));
+    }
+
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll([
           'uid',
@@ -60,6 +77,12 @@ service cloud.firestore {
           'ownedPartIds',
           'upgrades',
           'gridLayout',
+          'claimedMissionIds',
+          'exploredPlanetIds',
+          'bestAltitude',
+          'bestThrust',
+          'flightsCompleted',
+          'launchedSuccessfully',
           'createdAt',
           'updatedAt'
         ])
@@ -77,11 +100,12 @@ service cloud.firestore {
         && data.trophies >= 0
         && data.trophies <= 1000000
         && data.ownedPartIds is list
-        && data.ownedPartIds.size() <= 50
+        && data.ownedPartIds.size() <= 60
         && (data.ownedPartIds.size() == 0 || data.ownedPartIds[0] is string)
         && isValidUpgrades(data.upgrades)
         && data.gridLayout is map
         && data.gridLayout.keys().size() <= 99
+        && isValidOptionalMissionFields(data)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -127,6 +151,12 @@ service cloud.firestore {
           'ownedPartIds',
           'upgrades',
           'gridLayout',
+          'claimedMissionIds',
+          'exploredPlanetIds',
+          'bestAltitude',
+          'bestThrust',
+          'flightsCompleted',
+          'launchedSuccessfully',
           'updatedAt'
         ]);
 

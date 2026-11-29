@@ -104,8 +104,28 @@ export interface UserSaveData {
   ownedPartIds: string[];
   upgrades: ShipUpgrades;
   gridLayout: Record<string, string>;
+  claimedMissionIds?: string[];
+  exploredPlanetIds?: string[];
+  bestAltitude?: number;
+  bestThrust?: number;
+  flightsCompleted?: number;
+  launchedSuccessfully?: boolean;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
+}
+
+export interface SaveProfilePayload {
+  gold: number;
+  trophies: number;
+  ownedPartIds: string[];
+  upgrades: ShipUpgrades;
+  gridState: Record<string, GridPartItem | null>;
+  claimedMissionIds: string[];
+  exploredPlanetIds: string[];
+  bestAltitude: number;
+  bestThrust: number;
+  flightsCompleted: number;
+  launchedSuccessfully: boolean;
 }
 
 export interface LeaderboardEntry {
@@ -157,7 +177,7 @@ export function formatFirebaseAuthError(err: unknown): string {
     return 'Gmail hoặc mật khẩu không chính xác.';
   }
   if (code === 'auth/operation-not-allowed') {
-    return 'Phương thức Email/Mật khẩu chưa được bật trong Firebase Console. Vui lòng dùng nút "Tạo / Đăng Nhập Nhanh Bằng Gmail (Google)" ở bên cạnh hoặc bật Email/Password trong Firebase Authentication.';
+    return 'Phương thức Email/Mật khẩu chưa được bật trong Firebase Console. Vui lòng dùng nút "Gmail Nhanh (Google)" ở bên cạnh hoặc bật Email/Password trong Firebase Authentication.';
   }
   if (code === 'auth/popup-closed-by-user') {
     return 'Bạn đã đóng cửa sổ chọn tài khoản Gmail.';
@@ -204,48 +224,46 @@ export async function loadUserProfile(uid: string): Promise<UserSaveData | null>
   }
 }
 
+function buildSanitizedProfileBody(payload: SaveProfilePayload) {
+  return {
+    gold: Math.min(1000000000, Math.max(0, Math.floor(payload.gold))),
+    trophies: Math.min(1000000, Math.max(0, Math.floor(payload.trophies))),
+    ownedPartIds: payload.ownedPartIds.slice(0, 60),
+    upgrades: sanitizeUpgrades(payload.upgrades),
+    gridLayout: serializeGridToLayout(payload.gridState),
+    claimedMissionIds: payload.claimedMissionIds.slice(0, 30),
+    exploredPlanetIds: payload.exploredPlanetIds.slice(0, 12),
+    bestAltitude: Math.min(100000000, Math.max(0, Math.round(payload.bestAltitude))),
+    bestThrust: Math.min(10000000, Math.max(0, Math.round(payload.bestThrust))),
+    flightsCompleted: Math.min(1000000, Math.max(0, Math.floor(payload.flightsCompleted))),
+    launchedSuccessfully: Boolean(payload.launchedSuccessfully)
+  };
+}
+
 export async function createUserProfile(
   uid: string,
   displayName: string,
-  payload: {
-    gold: number;
-    trophies: number;
-    ownedPartIds: string[];
-    upgrades: ShipUpgrades;
-    gridState: Record<string, GridPartItem | null>;
-  }
+  payload: SaveProfilePayload
 ): Promise<UserSaveData> {
   const path = `users/${uid}`;
   const cleanName = sanitizeDisplayName(displayName);
-  const cleanUpgrades = sanitizeUpgrades(payload.upgrades);
-  const cleanGold = Math.min(1000000000, Math.max(0, Math.floor(payload.gold)));
-  const cleanTrophies = Math.min(1000000, Math.max(0, Math.floor(payload.trophies)));
-  const cleanParts = payload.ownedPartIds.slice(0, 50);
-  const cleanLayout = serializeGridToLayout(payload.gridState);
+  const body = buildSanitizedProfileBody(payload);
 
   try {
     await setDoc(doc(db, 'users', uid), {
       uid,
       displayName: cleanName,
-      gold: cleanGold,
-      trophies: cleanTrophies,
-      ownedPartIds: cleanParts,
-      upgrades: cleanUpgrades,
-      gridLayout: cleanLayout,
+      ...body,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
-    await syncLeaderboardEntry(uid, cleanName, cleanTrophies);
+    await syncLeaderboardEntry(uid, cleanName, body.trophies);
     const created = await loadUserProfile(uid);
     return (
       created || {
         uid,
         displayName: cleanName,
-        gold: cleanGold,
-        trophies: cleanTrophies,
-        ownedPartIds: cleanParts,
-        upgrades: cleanUpgrades,
-        gridLayout: cleanLayout
+        ...body
       }
     );
   } catch (error) {
@@ -256,33 +274,19 @@ export async function createUserProfile(
 export async function saveUserProfile(
   uid: string,
   displayName: string,
-  payload: {
-    gold: number;
-    trophies: number;
-    ownedPartIds: string[];
-    upgrades: ShipUpgrades;
-    gridState: Record<string, GridPartItem | null>;
-  }
+  payload: SaveProfilePayload
 ): Promise<void> {
   const path = `users/${uid}`;
   const cleanName = sanitizeDisplayName(displayName);
-  const cleanUpgrades = sanitizeUpgrades(payload.upgrades);
-  const cleanGold = Math.min(1000000000, Math.max(0, Math.floor(payload.gold)));
-  const cleanTrophies = Math.min(1000000, Math.max(0, Math.floor(payload.trophies)));
-  const cleanParts = payload.ownedPartIds.slice(0, 50);
-  const cleanLayout = serializeGridToLayout(payload.gridState);
+  const body = buildSanitizedProfileBody(payload);
 
   try {
     await updateDoc(doc(db, 'users', uid), {
       displayName: cleanName,
-      gold: cleanGold,
-      trophies: cleanTrophies,
-      ownedPartIds: cleanParts,
-      upgrades: cleanUpgrades,
-      gridLayout: cleanLayout,
+      ...body,
       updatedAt: serverTimestamp()
     });
-    await syncLeaderboardEntry(uid, cleanName, cleanTrophies);
+    await syncLeaderboardEntry(uid, cleanName, body.trophies);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

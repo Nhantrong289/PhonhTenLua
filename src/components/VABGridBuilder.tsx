@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   Rocket,
@@ -14,10 +14,30 @@ import {
   ArrowUpCircle,
   Wrench,
   UserCircle2,
-  Cloud
+  Cloud,
+  CheckCircle2,
+  AlertTriangle,
+  Orbit,
+  Flag,
+  Undo2,
+  RotateCcw,
+  Gauge,
+  Fuel,
+  Scale,
+  Compass
 } from 'lucide-react';
-import { GridPartItem, ShipUpgrades } from '../types';
+import {
+  GridPartCategory,
+  GridPartItem,
+  PlanetInfo,
+  GameMission,
+  MissionProgressSnapshot,
+  ShipUpgrades
+} from '../types';
 import { GRID_PART_CATALOG, getUpgradeCost, computeShipStats } from '../partCatalog';
+import { SolarSystemMap } from './SolarSystemMap';
+import { MissionsPanel } from './MissionsPanel';
+import { GAME_MISSIONS, isMissionConditionMet } from '../solarAndMissions';
 
 export type { GridPartItem };
 
@@ -35,6 +55,11 @@ interface VABGridBuilderProps {
   user: User | null;
   pilotName: string;
   onOpenAccount: () => void;
+  exploredPlanetIds: string[];
+  onExplorePlanet: (planet: PlanetInfo) => void;
+  claimedMissionIds: string[];
+  onClaimMission: (mission: GameMission) => void;
+  missionSnapshot: MissionProgressSnapshot;
 }
 
 export const renderPartVectorSvg = (shapeType: string, color: string) => {
@@ -113,6 +138,15 @@ export const renderPartVectorSvg = (shapeType: string, color: string) => {
           <rect x="4" y="2" width="24" height="28" rx="4" fill={color} stroke="#164e63" strokeWidth="1.5" />
           <rect x="8" y="9" width="16" height="10" rx="2" fill="#0f172a" stroke="#67e8f9" strokeWidth="1.5" />
           <line x1="10" y1="14" x2="22" y2="14" stroke="#22d3ee" strokeWidth="2" />
+        </svg>
+      );
+    case 'fuel_compact':
+      return (
+        <svg className="w-8 h-8" viewBox="0 0 32 32">
+          <rect x="7" y="2" width="18" height="28" rx="6" fill={color} stroke="#0c4a6e" strokeWidth="1.5" />
+          <rect x="7" y="10" width="18" height="12" fill="#0369a1" opacity="0.6" />
+          <line x1="11" y1="6" x2="11" y2="26" stroke="#e0f2fe" strokeWidth="1.5" opacity="0.7" />
+          <circle cx="16" cy="16" r="3.5" fill="#bae6fd" />
         </svg>
       );
     case 'body':
@@ -234,6 +268,14 @@ export const renderPartVectorSvg = (shapeType: string, color: string) => {
   }
 };
 
+const CATEGORY_TABS: { key: GridPartCategory; label: string }[] = [
+  { key: 'cockpit', label: 'Đầu' },
+  { key: 'body', label: 'Thân' },
+  { key: 'fuel', label: 'Nhiên Liệu' },
+  { key: 'engine', label: 'Động Cơ' },
+  { key: 'wing', label: 'Cánh' }
+];
+
 export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
   gridState,
   setGridState,
@@ -247,18 +289,45 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
   setUpgrades,
   user,
   pilotName,
-  onOpenAccount
+  onOpenAccount,
+  exploredPlanetIds,
+  onExplorePlanet,
+  claimedMissionIds,
+  onClaimMission,
+  missionSnapshot
 }) => {
+  const [workspaceView, setWorkspaceView] = useState<'vab' | 'map' | 'missions'>('vab');
   const [sidebarMode, setSidebarMode] = useState<'parts' | 'upgrades'>('parts');
   const [selectedPart, setSelectedPart] = useState<GridPartItem>(GRID_PART_CATALOG[0]);
-  const [activeCategory, setActiveCategory] = useState<'cockpit' | 'body' | 'wing' | 'engine'>('cockpit');
+  const [activeCategory, setActiveCategory] = useState<GridPartCategory>('cockpit');
   const [dragData, setDragData] = useState<{ part: GridPartItem; fromKey?: string } | null>(null);
   const [hoverCell, setHoverCell] = useState<string | null>(null);
+  const [placedOrder, setPlacedOrder] = useState<string[]>([]);
+  const [launchWarning, setLaunchWarning] = useState<string | null>(null);
 
   const ROWS = 11;
   const COLS = 9;
 
   const stats = computeShipStats(gridState, upgrades);
+
+  const claimableMissionsCount = useMemo(
+    () =>
+      GAME_MISSIONS.filter(
+        m => !claimedMissionIds.includes(m.id) && isMissionConditionMet(m, missionSnapshot)
+      ).length,
+    [claimedMissionIds, missionSnapshot]
+  );
+
+  // Bounding box of placed parts for crisp 2D Assembled Rocket Preview
+  const assembledPreviewCells = useMemo(() => {
+    const entries: { r: number; c: number; part: GridPartItem }[] = [];
+    Object.entries(gridState).forEach(([key, part]) => {
+      if (!part) return;
+      const [rStr, cStr] = key.split('-');
+      entries.push({ r: parseInt(rStr, 10), c: parseInt(cStr, 10), part });
+    });
+    return entries;
+  }, [gridState]);
 
   const handleBuyPart = (part: GridPartItem) => {
     if (ownedPartIds.includes(part.id)) {
@@ -282,10 +351,13 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
   const handleCellClick = (r: number, c: number) => {
     const key = `${r}-${c}`;
     const newGrid = { ...gridState };
+    setLaunchWarning(null);
     if (newGrid[key]) {
       newGrid[key] = null;
+      setPlacedOrder(prev => prev.filter(k => k !== key));
     } else if (ownedPartIds.includes(selectedPart.id)) {
       newGrid[key] = selectedPart;
+      setPlacedOrder(prev => [...prev.filter(k => k !== key), key]);
     }
     setGridState(newGrid);
   };
@@ -294,7 +366,9 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
     e.preventDefault();
     const key = `${r}-${c}`;
     if (gridState[key]) {
+      setLaunchWarning(null);
       setGridState(prev => ({ ...prev, [key]: null }));
+      setPlacedOrder(prev => prev.filter(k => k !== key));
     }
   };
 
@@ -314,7 +388,12 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
       newGrid[dragData.fromKey] = null;
     }
     newGrid[targetKey] = dragData.part;
+    setLaunchWarning(null);
     setGridState(newGrid);
+    setPlacedOrder(prev => [
+      ...prev.filter(k => k !== dragData.fromKey && k !== targetKey),
+      targetKey
+    ]);
     setDragData(null);
   };
 
@@ -324,11 +403,32 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
     if (dragData?.fromKey) {
       const fromKey = dragData.fromKey;
       setGridState(prev => ({ ...prev, [fromKey]: null }));
+      setPlacedOrder(prev => prev.filter(k => k !== fromKey));
     }
     setDragData(null);
   };
 
+  const handleUndoRemoveLast = () => {
+    setLaunchWarning(null);
+    const ordered = [...placedOrder];
+    while (ordered.length > 0) {
+      const lastKey = ordered.pop()!;
+      if (gridState[lastKey]) {
+        setGridState(prev => ({ ...prev, [lastKey]: null }));
+        setPlacedOrder(ordered);
+        return;
+      }
+    }
+    // Fallback: remove last occupied cell if order history was hydrated
+    const keys = Object.keys(gridState).filter(k => Boolean(gridState[k]));
+    if (keys.length > 0) {
+      const last = keys[keys.length - 1];
+      setGridState(prev => ({ ...prev, [last]: null }));
+    }
+  };
+
   const handleClearGrid = () => {
+    setLaunchWarning(null);
     const empty: Record<string, GridPartItem | null> = {};
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
@@ -336,12 +436,14 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
       }
     }
     setGridState(empty);
+    setPlacedOrder([]);
   };
 
   const findOwnedOrDefault = (id: string) =>
     GRID_PART_CATALOG.find(p => p.id === id) || GRID_PART_CATALOG[0];
 
   const handleLoadRocketPreset = () => {
+    setLaunchWarning(null);
     const newGrid: Record<string, GridPartItem | null> = {};
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
@@ -356,21 +458,38 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
     newGrid['5-3'] = findOwnedOrDefault(ownedPartIds.includes('wing_jet_left') ? 'wing_jet_left' : 'wing_left');
     newGrid['5-5'] = findOwnedOrDefault(ownedPartIds.includes('wing_jet_right') ? 'wing_jet_right' : 'wing_right');
     setGridState(newGrid);
+    setPlacedOrder(['2-4', '3-4', '4-4', '5-4', '6-4', '5-3', '5-5']);
   };
 
   const handleLoadJetPreset = () => {
+    setLaunchWarning(null);
     const newGrid: Record<string, GridPartItem | null> = {};
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         newGrid[`${r}-${c}`] = null;
       }
     }
-    newGrid['4-4'] = findOwnedOrDefault(ownedPartIds.includes('nose_laser') ? 'nose_laser' : 'nose_sharp');
-    newGrid['5-4'] = findOwnedOrDefault(ownedPartIds.includes('cockpit_plasma') ? 'cockpit_plasma' : 'cockpit_glass');
-    newGrid['5-3'] = findOwnedOrDefault(ownedPartIds.includes('wing_jet_left') ? 'wing_jet_left' : 'wing_left');
-    newGrid['5-5'] = findOwnedOrDefault(ownedPartIds.includes('wing_jet_right') ? 'wing_jet_right' : 'wing_right');
-    newGrid['6-4'] = findOwnedOrDefault(ownedPartIds.includes('engine_plasma') ? 'engine_plasma' : 'engine_single');
+    newGrid['3-4'] = findOwnedOrDefault(ownedPartIds.includes('nose_laser') ? 'nose_laser' : 'nose_sharp');
+    newGrid['4-4'] = findOwnedOrDefault(ownedPartIds.includes('cockpit_plasma') ? 'cockpit_plasma' : 'cockpit_glass');
+    newGrid['5-4'] = findOwnedOrDefault('body_standard');
+    newGrid['6-4'] = findOwnedOrDefault('fuel_compact');
+    newGrid['6-3'] = findOwnedOrDefault(ownedPartIds.includes('wing_jet_left') ? 'wing_jet_left' : 'wing_left');
+    newGrid['6-5'] = findOwnedOrDefault(ownedPartIds.includes('wing_jet_right') ? 'wing_jet_right' : 'wing_right');
+    newGrid['7-4'] = findOwnedOrDefault(ownedPartIds.includes('engine_plasma') ? 'engine_plasma' : 'engine_single');
     setGridState(newGrid);
+    setPlacedOrder(['3-4', '4-4', '5-4', '6-4', '6-3', '6-5', '7-4']);
+  };
+
+  const handleTryLaunch = () => {
+    if (!stats.readiness.isReadyToLaunch) {
+      setLaunchWarning(
+        `Chưa đủ điều kiện phóng! Cần bổ sung: ${stats.readiness.missingRequired.join(', ')}.`
+      );
+      setWorkspaceView('vab');
+      return;
+    }
+    setLaunchWarning(null);
+    onLaunch();
   };
 
   const upgradeItems: {
@@ -392,10 +511,10 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
     {
       key: 'engineLevel',
       title: 'Động Cơ Phản Lực',
-      desc: 'Tăng tốc độ né tránh thiên thạch và tia laser Boss.',
+      desc: 'Tăng lực đẩy kN và tốc độ né tránh trên quỹ đạo.',
       baseCost: 1000,
       icon: <Zap className="w-4 h-4 text-amber-400" />,
-      bonusLabel: (lv) => `+${(lv - 1) * 140} Tốc độ`
+      bonusLabel: (lv) => `+${(lv - 1) * 14}% Lực đẩy`
     },
     {
       key: 'bombLevel',
@@ -415,355 +534,588 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
     }
   ];
 
+  const categoryLabel =
+    selectedPart.category === 'cockpit'
+      ? 'Đầu tên lửa'
+      : selectedPart.category === 'body'
+      ? 'Thân tên lửa'
+      : selectedPart.category === 'fuel'
+      ? 'Bình nhiên liệu'
+      : selectedPart.category === 'wing'
+      ? 'Cánh ổn định'
+      : 'Động cơ';
+
   return (
     <div
-      className="w-full h-full flex flex-col bg-slate-950 font-sans text-white select-none"
+      className="w-full h-full flex flex-col bg-slate-950 font-sans text-white select-none overflow-hidden"
       onDragOver={(e) => e.preventDefault()}
       onDrop={handleDropOutsideGrid}
     >
-      {/* Top Header */}
-      <header className="flex items-center justify-between gap-6 px-6 py-3.5 border-b border-slate-800 bg-slate-900/95 shrink-0">
+      {/* Top Sci-Fi Navigation Header */}
+      <header className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-indigo-900/60 bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950/80 shrink-0">
         <div className="flex items-center gap-3 shrink-0">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-600 to-blue-500 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 flex items-center justify-center shadow-lg shadow-blue-500/25">
             <Rocket className="w-5 h-5 text-white" />
           </div>
-          <span className="text-lg font-bold tracking-tight text-white whitespace-nowrap">
-            CosmoCraft 3D
-          </span>
+          <div>
+            <div className="text-base sm:text-lg font-extrabold tracking-tight text-white whitespace-nowrap">
+              CosmoCraft 2D
+            </div>
+            <div className="text-[10px] text-cyan-400 hidden sm:block">
+              Mô Phỏng Lắp Ráp & Khám Phá Vũ Trụ
+            </div>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        {/* Workspace Navigation Tabs */}
+        <nav className="flex items-center gap-1.5 bg-slate-950/90 p-1 rounded-xl border border-indigo-900/50 text-xs font-semibold">
           <button
-            onClick={handleLoadRocketPreset}
-            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 rounded-xl text-xs font-semibold transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+            type="button"
+            onClick={() => setWorkspaceView('vab')}
+            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap ${
+              workspaceView === 'vab'
+                ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow'
+                : 'text-slate-300 hover:text-white'
+            }`}
           >
-            <Rocket className="w-3.5 h-3.5" />
-            Mẫu Tên Lửa Vũ Trụ
+            <Wrench className="w-3.5 h-3.5" />
+            <span>Xưởng Lắp Ráp</span>
           </button>
-          <button
-            onClick={handleLoadJetPreset}
-            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 rounded-xl text-xs font-semibold transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Plane className="w-3.5 h-3.5" />
-            Mẫu Phi Thuyền / Máy Bay
-          </button>
-        </div>
 
-        <div className="flex items-center gap-4 shrink-0">
-          <div className="flex items-center gap-3 font-mono tabular-nums text-xs text-slate-300 whitespace-nowrap">
-            <span className="text-amber-400 flex items-center gap-1.5 font-semibold">
-              <Coins className="w-4 h-4" />
+          <button
+            type="button"
+            onClick={() => setWorkspaceView('map')}
+            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap ${
+              workspaceView === 'map'
+                ? 'bg-gradient-to-r from-blue-600 to-purple-600 text-white shadow'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Orbit className="w-3.5 h-3.5" />
+            <span>Bản Đồ Vũ Trụ</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setWorkspaceView('missions')}
+            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap relative ${
+              workspaceView === 'missions'
+                ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Flag className="w-3.5 h-3.5" />
+            <span>Nhiệm Vụ</span>
+            {claimableMissionsCount > 0 && (
+              <span className="w-4 h-4 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold flex items-center justify-center">
+                {claimableMissionsCount}
+              </span>
+            )}
+          </button>
+        </nav>
+
+        {/* Economy, Account & Launch */}
+        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 ml-auto lg:ml-0">
+          <div className="flex items-center gap-2.5 font-mono tabular-nums text-xs text-slate-300 whitespace-nowrap bg-slate-950/70 border border-slate-800 px-3 py-1.5 rounded-xl">
+            <span className="text-amber-400 flex items-center gap-1 font-semibold">
+              <Coins className="w-3.5 h-3.5" />
               {gold.toLocaleString()}
             </span>
             <span className="text-slate-600" aria-hidden="true">·</span>
-            <span className="text-amber-300 flex items-center gap-1.5 font-semibold">
-              <Trophy className="w-4 h-4" />
+            <span className="text-amber-300 flex items-center gap-1 font-semibold">
+              <Trophy className="w-3.5 h-3.5" />
               {trophies}
             </span>
           </div>
 
           <button
+            type="button"
             onClick={onOpenAccount}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all active:scale-95 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               user
                 ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
                 : 'bg-cyan-500/15 border-cyan-500/40 text-cyan-200 hover:bg-cyan-500/25'
             }`}
           >
             {user ? <Cloud className="w-3.5 h-3.5" /> : <UserCircle2 className="w-3.5 h-3.5" />}
-            {user ? (pilotName || user.email || 'Tài Khoản') : 'Tạo Tài Khoản · Gmail'}
+            <span className="hidden sm:inline">
+              {user ? (pilotName || user.email || 'Tài Khoản') : 'Tài Khoản'}
+            </span>
           </button>
 
           <button
-            onClick={onLaunch}
-            disabled={stats.partCount === 0}
-            className="px-5 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs rounded-xl shadow-lg shadow-cyan-600/25 flex items-center gap-2 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            type="button"
+            onClick={handleTryLaunch}
+            className={`px-4 py-2 font-bold text-xs rounded-xl shadow-lg flex items-center gap-1.5 transition-all active:scale-95 whitespace-nowrap shrink-0 cursor-pointer ${
+              stats.readiness.isReadyToLaunch
+                ? 'bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white shadow-blue-600/30'
+                : 'bg-slate-800 border border-amber-500/40 text-amber-300 hover:bg-slate-700'
+            }`}
           >
-            <Play className="w-4 h-4 fill-current" />
-            Phóng / Xuất Kích
+            <Play className="w-3.5 h-3.5 fill-current" />
+            <span>Phóng Tên Lửa</span>
           </button>
         </div>
       </header>
 
-      {/* Main Grid & Catalog Workspace */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* Left: Parts Shop & Upgrades */}
-        <aside className="w-84 bg-slate-900/90 border-r border-slate-800 p-4 flex flex-col gap-3.5 shrink-0">
-          {/* Primary Sidebar Mode Toggle */}
-          <div className="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
-            <button
-              onClick={() => setSidebarMode('parts')}
-              className={`py-2 rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
-                sidebarMode === 'parts'
-                  ? 'bg-cyan-600 text-white'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Wrench className="w-3.5 h-3.5" />
-              Linh Kiện
-            </button>
-            <button
-              onClick={() => setSidebarMode('upgrades')}
-              className={`py-2 rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
-                sidebarMode === 'upgrades'
-                  ? 'bg-amber-600 text-white'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <ArrowUpCircle className="w-3.5 h-3.5" />
-              Nâng Cấp
-            </button>
-          </div>
-
-          {sidebarMode === 'parts' ? (
-            <>
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-bold text-slate-200">Kho & Cửa Hàng Linh Kiện</h2>
+      {/* Main Content Switcher */}
+      <div className="flex-1 min-h-0 overflow-hidden transition-opacity duration-200">
+        {workspaceView === 'map' ? (
+          <SolarSystemMap
+            exploredPlanetIds={exploredPlanetIds}
+            bestAltitude={missionSnapshot.bestAltitude}
+            onExplorePlanet={onExplorePlanet}
+          />
+        ) : workspaceView === 'missions' ? (
+          <MissionsPanel
+            snapshot={missionSnapshot}
+            claimedMissionIds={claimedMissionIds}
+            onClaimMission={onClaimMission}
+          />
+        ) : (
+          /* VAB ASSEMBLY WORKSPACE (Responsive Desktop + Mobile) */
+          <div className="w-full h-full flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
+            {/* Left Sidebar: 5 Part Categories & Upgrades */}
+            <aside className="w-full lg:w-84 bg-slate-900/90 border-b lg:border-b-0 lg:border-r border-indigo-900/50 p-4 flex flex-col gap-3 shrink-0 lg:h-full max-h-[52vh] lg:max-h-none">
+              <div className="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold shrink-0">
                 <button
-                  onClick={handleClearGrid}
-                  className="text-xs text-red-400 hover:text-red-300 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  type="button"
+                  onClick={() => setSidebarMode('parts')}
+                  className={`py-2 rounded-lg transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer ${
+                    sidebarMode === 'parts'
+                      ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Xóa Lưới
+                  <Wrench className="w-3.5 h-3.5" />
+                  Kho Linh Kiện
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSidebarMode('upgrades')}
+                  className={`py-2 rounded-lg transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer ${
+                    sidebarMode === 'upgrades'
+                      ? 'bg-gradient-to-r from-amber-600 to-orange-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <ArrowUpCircle className="w-3.5 h-3.5" />
+                  Nâng Cấp
                 </button>
               </div>
 
-              <div className="grid grid-cols-4 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-[11px] font-semibold">
-                {(['cockpit', 'body', 'wing', 'engine'] as const).map(cat => (
-                  <button
-                    key={cat}
-                    onClick={() => setActiveCategory(cat)}
-                    className={`py-1.5 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                      activeCategory === cat
-                        ? 'bg-cyan-600 text-white'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {cat === 'cockpit' ? 'Đầu' : cat === 'body' ? 'Thân' : cat === 'wing' ? 'Cánh' : 'Động Cơ'}
-                  </button>
-                ))}
-              </div>
+              {sidebarMode === 'parts' ? (
+                <>
+                  {/* 5 Explicit Categories */}
+                  <div className="grid grid-cols-5 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-[10px] font-bold shrink-0">
+                    {CATEGORY_TABS.map(tab => (
+                      <button
+                        type="button"
+                        key={tab.key}
+                        onClick={() => setActiveCategory(tab.key)}
+                        className={`py-1.5 px-1 rounded-lg transition-all active:scale-95 whitespace-nowrap cursor-pointer ${
+                          activeCategory === tab.key
+                            ? 'bg-blue-600 text-white shadow'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
 
-              <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
-                {GRID_PART_CATALOG.filter(p => p.category === activeCategory).map(part => {
-                  const isOwned = ownedPartIds.includes(part.id);
-                  const isSelected = isOwned && selectedPart.id === part.id;
-                  const canAfford = gold >= part.price;
+                  {/* Parts List */}
+                  <div className="flex-1 overflow-y-auto space-y-2 pr-1 min-h-0">
+                    {GRID_PART_CATALOG.filter(p => p.category === activeCategory).map(part => {
+                      const isOwned = ownedPartIds.includes(part.id);
+                      const isSelected = isOwned && selectedPart.id === part.id;
+                      const canAfford = gold >= part.price;
 
-                  return (
-                    <div
-                      key={part.id}
-                      draggable={isOwned}
-                      onDragStart={() => {
-                        if (!isOwned) return;
-                        setSelectedPart(part);
-                        setDragData({ part });
-                      }}
-                      onDragEnd={() => {
-                        setDragData(null);
-                        setHoverCell(null);
-                      }}
-                      onClick={() => {
-                        if (isOwned) setSelectedPart(part);
-                      }}
-                      className={`p-3 rounded-2xl border transition-all flex flex-col gap-2 ${
-                        isSelected
-                          ? 'bg-cyan-600/20 border-cyan-400 shadow-lg shadow-cyan-500/10 ring-1 ring-cyan-400 cursor-grab'
-                          : isOwned
-                          ? 'bg-slate-950/70 border-slate-800 hover:border-slate-700 cursor-grab'
-                          : 'bg-slate-950/40 border-slate-800/80'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0 relative">
-                          {renderPartVectorSvg(part.shapeType, part.color)}
-                          {!isOwned && (
-                            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center">
-                              <Lock className="w-2.5 h-2.5 text-amber-400" />
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-xs font-bold text-white truncate">{part.name}</div>
-                          <div className="text-[11px] text-slate-400 truncate">{part.description}</div>
-                        </div>
-                      </div>
+                      return (
+                        <div
+                          key={part.id}
+                          draggable={isOwned}
+                          onDragStart={() => {
+                            if (!isOwned) return;
+                            setSelectedPart(part);
+                            setDragData({ part });
+                          }}
+                          onDragEnd={() => {
+                            setDragData(null);
+                            setHoverCell(null);
+                          }}
+                          onClick={() => setSelectedPart(part)}
+                          className={`p-2.5 rounded-2xl border transition-all flex flex-col gap-1.5 ${
+                            isSelected
+                              ? 'bg-blue-600/20 border-cyan-400 shadow-lg shadow-cyan-500/10 ring-1 ring-cyan-400 cursor-grab'
+                              : isOwned
+                              ? 'bg-slate-950/75 border-slate-800 hover:border-indigo-500/60 cursor-pointer'
+                              : 'bg-slate-950/40 border-slate-800/80 cursor-pointer'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0 relative">
+                              {renderPartVectorSvg(part.shapeType, part.color)}
+                              {!isOwned && (
+                                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center">
+                                  <Lock className="w-2.5 h-2.5 text-amber-400" />
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="text-xs font-bold text-white truncate">{part.name}</div>
+                              <div className="text-[10px] text-slate-400 truncate">{part.description}</div>
+                            </div>
+                          </div>
 
-                      <div className="flex items-center justify-between text-[11px] font-mono tabular-nums pt-1 border-t border-slate-800/80">
-                        <div className="flex items-center gap-2 text-slate-300">
-                          {part.hpBonus > 0 && <span className="text-emerald-400">+{part.hpBonus} Giáp</span>}
-                          {part.speedBonus > 0 && <span className="text-cyan-400">+{part.speedBonus} Tốc</span>}
-                          {part.bombDamageBonus > 0 && <span className="text-orange-400">+{part.bombDamageBonus} Bom</span>}
-                          {part.hpBonus === 0 && part.speedBonus === 0 && part.bombDamageBonus === 0 && (
-                            <span className="text-slate-400">Cơ bản</span>
-                          )}
-                        </div>
+                          <div className="flex items-center justify-between text-[10px] font-mono tabular-nums pt-1 border-t border-slate-800/80">
+                            <div className="flex items-center gap-2 text-slate-300">
+                              <span>{part.mass}t</span>
+                              {part.thrustBonus > 0 && <span className="text-orange-400">{part.thrustBonus}kN</span>}
+                              {part.fuelCapacity > 0 && <span className="text-cyan-400">{part.fuelCapacity}t NL</span>}
+                              {part.stabilityBonus > 0 && <span className="text-indigo-300">+{part.stabilityBonus} ỔĐ</span>}
+                            </div>
 
-                        {!isOwned ? (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleBuyPart(part);
-                            }}
-                            disabled={!canAfford}
-                            className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-                          >
-                            <Coins className="w-3 h-3" />
-                            {part.price.toLocaleString()}
-                          </button>
-                        ) : (
-                          <span className="text-cyan-400 font-semibold">Đã sở hữu</span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          ) : (
-            <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
-              <div className="text-xs font-bold text-slate-200 mb-1">Nâng Cấp Sức Mạnh Tên Lửa</div>
-              {upgradeItems.map(item => {
-                const lv = upgrades[item.key];
-                const isMax = lv >= 8;
-                const cost = getUpgradeCost(lv, item.baseCost);
-                const canAfford = gold >= cost;
-
-                return (
-                  <div
-                    key={item.key}
-                    className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 flex flex-col gap-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0">
-                          {item.icon}
-                        </div>
-                        <div>
-                          <div className="text-xs font-bold text-white">{item.title}</div>
-                          <div className="text-[11px] font-mono text-cyan-400">
-                            Cấp {lv}/8 · {item.bonusLabel(lv)}
+                            {!isOwned ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleBuyPart(part);
+                                }}
+                                disabled={!canAfford}
+                                className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-[10px] flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                              >
+                                <Coins className="w-3 h-3" />
+                                {part.price.toLocaleString()}
+                              </button>
+                            ) : (
+                              <span className="text-cyan-400 font-semibold">Sẵn sàng</span>
+                            )}
                           </div>
                         </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Selected Part Detailed Telemetry Card */}
+                  <div className="bg-slate-950 border border-indigo-500/30 rounded-2xl p-3 text-xs space-y-1.5 shrink-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-cyan-300 truncate">{selectedPart.name}</span>
+                      <span className="text-[10px] text-indigo-300 font-semibold shrink-0">{categoryLabel}</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 leading-snug">{selectedPart.description}</p>
+                    <div className="grid grid-cols-4 gap-1.5 pt-1 text-[10px] font-mono tabular-nums text-center">
+                      <div className="bg-slate-900 rounded-lg py-1">
+                        <div className="text-slate-500">Khối</div>
+                        <div className="text-white font-bold">{selectedPart.mass}t</div>
+                      </div>
+                      <div className="bg-slate-900 rounded-lg py-1">
+                        <div className="text-slate-500">Đẩy</div>
+                        <div className="text-orange-400 font-bold">{selectedPart.thrustBonus}kN</div>
+                      </div>
+                      <div className="bg-slate-900 rounded-lg py-1">
+                        <div className="text-slate-500">N.Liệu</div>
+                        <div className="text-cyan-400 font-bold">{selectedPart.fuelCapacity}t</div>
+                      </div>
+                      <div className="bg-slate-900 rounded-lg py-1">
+                        <div className="text-slate-500">Ổn định</div>
+                        <div className="text-indigo-300 font-bold">+{selectedPart.stabilityBonus}</div>
                       </div>
                     </div>
+                  </div>
+                </>
+              ) : (
+                <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
+                  <div className="text-xs font-bold text-slate-200 mb-1">Nâng Cấp Sức Mạnh Tên Lửa</div>
+                  {upgradeItems.map(item => {
+                    const lv = upgrades[item.key];
+                    const isMax = lv >= 8;
+                    const cost = getUpgradeCost(lv, item.baseCost);
+                    const canAfford = gold >= cost;
 
-                    <p className="text-[11px] text-slate-400 leading-relaxed">{item.desc}</p>
+                    return (
+                      <div
+                        key={item.key}
+                        className="p-3 rounded-2xl bg-slate-950/75 border border-slate-800 flex flex-col gap-2"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0">
+                            {item.icon}
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold text-white">{item.title}</div>
+                            <div className="text-[11px] font-mono text-cyan-400">
+                              Cấp {lv}/8 · {item.bonusLabel(lv)}
+                            </div>
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-relaxed">{item.desc}</p>
+                        <button
+                          type="button"
+                          onClick={() => handleBuyUpgrade(item.key, item.baseCost)}
+                          disabled={isMax || !canAfford}
+                          className="w-full py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+                        >
+                          {isMax ? (
+                            'Đạt Cấp Tối Đa'
+                          ) : (
+                            <>
+                              <Coins className="w-3.5 h-3.5" />
+                              Nâng Cấp ({cost.toLocaleString()} Vàng)
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </aside>
 
+            {/* Center: Interactive 9x11 Assembly Grid + Controls */}
+            <main className="flex-1 flex flex-col items-center justify-center bg-slate-950 relative overflow-y-auto p-3 sm:p-4">
+              <div className="absolute inset-0 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none" />
+
+              <div className="bg-slate-900/90 border border-indigo-900/50 rounded-3xl p-3.5 sm:p-4 shadow-2xl flex flex-col items-center gap-3 relative z-10 w-full max-w-[520px]">
+                {/* Quick Presets & Disassemble Toolbar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                  <div className="flex items-center gap-1.5">
                     <button
-                      onClick={() => handleBuyUpgrade(item.key, item.baseCost)}
-                      disabled={isMax || !canAfford}
-                      className="w-full py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      type="button"
+                      onClick={handleLoadRocketPreset}
+                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
                     >
-                      {isMax ? (
-                        'Đạt Cấp Tối Đa'
-                      ) : (
-                        <>
-                          <Coins className="w-3.5 h-3.5" />
-                          Nâng Cấp ({cost.toLocaleString()} Vàng)
-                        </>
-                      )}
+                      <Rocket className="w-3 h-3" />
+                      Lắp Tên Lửa Chuẩn
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleLoadJetPreset}
+                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                    >
+                      <Plane className="w-3 h-3" />
+                      Lắp Phi Thuyền
                     </button>
                   </div>
-                );
-              })}
-            </div>
-          )}
 
-          {/* Ship Combat & Flight Summary */}
-          <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 text-[11px] space-y-1.5">
-            <div className="flex items-center justify-between text-slate-300 font-mono tabular-nums">
-              <span className="flex items-center gap-1 text-emerald-400">
-                <Shield className="w-3.5 h-3.5" /> Máu: {stats.maxHp}
-              </span>
-              <span className="flex items-center gap-1 text-cyan-400">
-                <Zap className="w-3.5 h-3.5" /> Tốc: {stats.maneuverSpeed}
-              </span>
-              <span className="flex items-center gap-1 text-orange-400">
-                <Bomb className="w-3.5 h-3.5" /> Bom: {stats.bombDamage}
-              </span>
-            </div>
-            <div className="text-slate-400 pt-1 border-t border-slate-800/80">
-              Đang chọn: <strong className="text-cyan-400">{selectedPart.name}</strong>
-            </div>
-          </div>
-        </aside>
-
-        {/* Center: 9x11 Interactive Grid Canvas */}
-        <main className="flex-1 flex items-center justify-center bg-slate-950 relative overflow-hidden p-4">
-          <div className="absolute inset-0 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none" />
-
-          <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 xl:p-5 shadow-2xl flex flex-col items-center gap-3 relative z-10 max-h-full">
-            <div className="flex items-center justify-between w-full px-1">
-              <span className="text-xs font-semibold text-cyan-400 tracking-wide">
-                Bảng Lưới Lắp Ráp 9×11
-              </span>
-              <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                {stats.partCount > 0 ? `${stats.partCount} linh kiện đã lắp` : 'Chưa có linh kiện'}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-9 gap-1 xl:gap-1.5 bg-slate-950 p-2.5 xl:p-3 rounded-2xl border border-slate-800 shadow-inner">
-              {Array.from({ length: ROWS }).map((_, r) =>
-                Array.from({ length: COLS }).map((_, c) => {
-                  const key = `${r}-${c}`;
-                  const part = gridState[key];
-                  const isCenterCol = c === 4;
-                  const isHovered = hoverCell === key;
-                  return (
-                    <div
-                      key={key}
-                      draggable={!!part}
-                      onDragStart={() => {
-                        if (part) setDragData({ part, fromKey: key });
-                      }}
-                      onDragEnd={() => {
-                        setDragData(null);
-                        setHoverCell(null);
-                      }}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        if (hoverCell !== key) setHoverCell(key);
-                      }}
-                      onDragLeave={() => {
-                        if (hoverCell === key) setHoverCell(null);
-                      }}
-                      onDrop={(e) => handleDropOnCell(e, r, c)}
-                      onClick={() => handleCellClick(r, c)}
-                      onContextMenu={(e) => handleCellContextMenu(e, r, c)}
-                      className={`w-9 h-9 sm:w-10 sm:h-10 xl:w-11 xl:h-11 rounded-lg xl:rounded-xl border transition-colors cursor-pointer flex items-center justify-center relative group ${
-                        isHovered
-                          ? 'bg-cyan-500/20 border-cyan-400'
-                          : part
-                          ? 'bg-slate-800 border-cyan-400 shadow-md shadow-cyan-500/10'
-                          : isCenterCol
-                          ? 'bg-slate-900/80 border-slate-800 hover:border-slate-600'
-                          : 'bg-slate-950/80 border-slate-800/80 hover:border-slate-700'
-                      }`}
-                      style={!isHovered && part ? { borderColor: part.color } : undefined}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleUndoRemoveLast}
+                      disabled={stats.partCount === 0}
+                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-amber-300 border border-slate-700 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                      title="Tháo linh kiện lắp gần nhất"
                     >
-                      {part ? (
-                        renderPartVectorSvg(part.shapeType, part.color)
-                      ) : (
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full transition-colors ${
-                            isCenterCol
-                              ? 'bg-cyan-900 group-hover:bg-cyan-500'
-                              : 'bg-slate-800 group-hover:bg-slate-600'
+                      <Undo2 className="w-3 h-3" />
+                      Tháo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleClearGrid}
+                      className="px-2.5 py-1.5 bg-red-600/20 hover:bg-red-600/30 text-red-300 border border-red-500/30 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                      title="Tháo toàn bộ linh kiện"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      Xóa Hết
+                    </button>
+                  </div>
+                </div>
+
+                {launchWarning && (
+                  <div className="w-full bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs px-3 py-2 rounded-xl flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>{launchWarning}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-9 gap-1 bg-slate-950 p-2 rounded-2xl border border-slate-800 shadow-inner">
+                  {Array.from({ length: ROWS }).map((_, r) =>
+                    Array.from({ length: COLS }).map((_, c) => {
+                      const key = `${r}-${c}`;
+                      const part = gridState[key];
+                      const isCenterCol = c === 4;
+                      const isHovered = hoverCell === key;
+                      return (
+                        <div
+                          key={key}
+                          draggable={!!part}
+                          onDragStart={() => {
+                            if (part) setDragData({ part, fromKey: key });
+                          }}
+                          onDragEnd={() => {
+                            setDragData(null);
+                            setHoverCell(null);
+                          }}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (hoverCell !== key) setHoverCell(key);
+                          }}
+                          onDragLeave={() => {
+                            if (hoverCell === key) setHoverCell(null);
+                          }}
+                          onDrop={(e) => handleDropOnCell(e, r, c)}
+                          onClick={() => handleCellClick(r, c)}
+                          onContextMenu={(e) => handleCellContextMenu(e, r, c)}
+                          className={`w-8 h-8 sm:w-9 sm:h-9 xl:w-10 xl:h-10 rounded-lg border transition-colors cursor-pointer flex items-center justify-center relative group ${
+                            isHovered
+                              ? 'bg-cyan-500/20 border-cyan-400'
+                              : part
+                              ? 'bg-slate-800 border-cyan-400 shadow-md shadow-cyan-500/10'
+                              : isCenterCol
+                              ? 'bg-slate-900/80 border-slate-800 hover:border-slate-600'
+                              : 'bg-slate-950/80 border-slate-800/80 hover:border-slate-700'
                           }`}
-                        />
+                          style={!isHovered && part ? { borderColor: part.color } : undefined}
+                        >
+                          {part ? (
+                            renderPartVectorSvg(part.shapeType, part.color)
+                          ) : (
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full transition-colors ${
+                                isCenterCol
+                                  ? 'bg-cyan-900 group-hover:bg-cyan-500'
+                                  : 'bg-slate-800 group-hover:bg-slate-600'
+                              }`}
+                            />
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="text-[11px] text-slate-400 text-center">
+                  Bấm vào ô trống để lắp <strong className="text-cyan-300">{selectedPart.name}</strong> · Bấm vào ô đã lắp hoặc chuột phải để tháo.
+                </div>
+              </div>
+            </main>
+
+            {/* Right Panel: 2D Assembled Rocket Preview + Engineering Telemetry + Pre-Launch Checklist */}
+            <aside className="w-full lg:w-80 bg-slate-900/90 border-t lg:border-t-0 lg:border-l border-indigo-900/50 p-4 flex flex-col gap-3.5 shrink-0 lg:h-full overflow-y-auto">
+              {/* 2D Assembled Rocket Preview */}
+              <div className="bg-slate-950 border border-indigo-500/30 rounded-2xl p-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-cyan-300">Hình Tên Lửa 2D Sau Lắp Ráp</span>
+                  <span className="font-mono text-[11px] text-slate-400">{stats.partCount} khối</span>
+                </div>
+
+                <div className="h-44 rounded-xl bg-[radial-gradient(circle_at_center,rgba(30,58,138,0.35),rgba(2,6,23,1))] border border-slate-800 flex items-center justify-center overflow-hidden relative">
+                  {assembledPreviewCells.length === 0 ? (
+                    <div className="text-xs text-slate-500">Chưa có linh kiện nào được lắp</div>
+                  ) : (
+                    <svg className="w-full h-full p-2" viewBox="0 0 216 264">
+                      {assembledPreviewCells.map(({ r, c, part }) => (
+                        <g key={`${r}-${c}`} transform={`translate(${c * 24 - 4}, ${r * 24 - 4})`}>
+                          <svg width="32" height="32" viewBox="0 0 32 32">
+                            {renderPartVectorSvg(part.shapeType, part.color).props.children}
+                          </svg>
+                        </g>
+                      ))}
+                    </svg>
+                  )}
+                </div>
+              </div>
+
+              {/* Dynamic Engineering Telemetry (Section 3) */}
+              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-2.5 text-xs">
+                <div className="font-bold text-white flex items-center justify-between">
+                  <span>Thông Số Tên Lửa</span>
+                  <span className="font-mono text-[11px] text-indigo-300">TWR {stats.twr}</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 font-mono tabular-nums">
+                  <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
+                    <div className="text-[10px] font-sans text-slate-400 flex items-center gap-1">
+                      <Scale className="w-3 h-3 text-slate-300" /> Khối lượng
+                    </div>
+                    <div className="text-sm font-bold text-white mt-0.5">{stats.totalMass} tấn</div>
+                  </div>
+                  <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
+                    <div className="text-[10px] font-sans text-slate-400 flex items-center gap-1">
+                      <Gauge className="w-3 h-3 text-orange-400" /> Lực đẩy
+                    </div>
+                    <div className="text-sm font-bold text-orange-400 mt-0.5">{stats.totalThrust.toLocaleString()} kN</div>
+                  </div>
+                  <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
+                    <div className="text-[10px] font-sans text-slate-400 flex items-center gap-1">
+                      <Fuel className="w-3 h-3 text-cyan-400" /> Nhiên liệu
+                    </div>
+                    <div className="text-sm font-bold text-cyan-400 mt-0.5">{stats.totalFuel} tấn</div>
+                  </div>
+                  <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
+                    <div className="text-[10px] font-sans text-slate-400 flex items-center gap-1">
+                      <Compass className="w-3 h-3 text-indigo-400" /> Độ ổn định
+                    </div>
+                    <div className="text-sm font-bold text-indigo-300 mt-0.5">{stats.stability}%</div>
+                  </div>
+                </div>
+
+                {/* Flyability Meter */}
+                <div className="pt-1 space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400">Khả năng bay:</span>
+                    <span
+                      className={`font-bold ${
+                        stats.readiness.isReadyToLaunch ? 'text-emerald-400' : 'text-amber-300'
+                      }`}
+                    >
+                      {stats.flyabilityLabel}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                    <div
+                      className={`h-full transition-all duration-300 ${
+                        stats.readiness.isReadyToLaunch
+                          ? 'bg-gradient-to-r from-blue-500 via-cyan-400 to-emerald-400'
+                          : 'bg-amber-500'
+                      }`}
+                      style={{ width: `${stats.flyabilityScore}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Pre-Launch Part Validation Checklist */}
+              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-white">Kiểm Tra Trước Khi Phóng</span>
+                  <button
+                    type="button"
+                    onClick={handleLoadRocketPreset}
+                    className="text-[11px] text-cyan-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" /> Lắp lại
+                  </button>
+                </div>
+
+                <div className="space-y-1.5 text-[11px]">
+                  {[
+                    { label: 'Đầu tên lửa', ok: stats.readiness.hasCockpit, required: true },
+                    { label: 'Thân tên lửa', ok: stats.readiness.hasBody, required: true },
+                    { label: 'Bình nhiên liệu', ok: stats.readiness.hasFuel, required: true },
+                    { label: 'Động cơ đẩy', ok: stats.readiness.hasEngine, required: true },
+                    { label: 'Cánh ổn định (khuyên dùng)', ok: stats.readiness.hasWing, required: false }
+                  ].map(item => (
+                    <div
+                      key={item.label}
+                      className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-900/70"
+                    >
+                      <span className={item.ok ? 'text-slate-200' : 'text-slate-400'}>{item.label}</span>
+                      {item.ok ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <span className={item.required ? 'text-amber-400 font-semibold' : 'text-slate-500'}>
+                          {item.required ? 'Thiếu' : 'Tùy chọn'}
+                        </span>
                       )}
                     </div>
-                  );
-                })
-              )}
-            </div>
-
-            <div className="text-[11px] text-slate-400 text-center">
-              Kéo thả hoặc bấm vào ô để lắp ghép. Đánh bại Boss UFO cuối màn để mở rương nhận vàng hoặc linh kiện hiếm!
-            </div>
+                  ))}
+                </div>
+              </div>
+            </aside>
           </div>
-        </main>
+        )}
       </div>
     </div>
   );

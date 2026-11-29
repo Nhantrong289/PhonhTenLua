@@ -1,8 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { RocketStage, FlightTelemetry, GridPartItem, ShipUpgrades } from './types';
+import {
+  RocketStage,
+  FlightTelemetry,
+  GridPartItem,
+  ShipUpgrades,
+  PlanetInfo,
+  GameMission,
+  MissionProgressSnapshot
+} from './types';
 import { DEFAULT_PRESET_STAGES } from './constants';
-import { GRID_PART_CATALOG, DEFAULT_OWNED_PART_IDS } from './partCatalog';
+import { GRID_PART_CATALOG, DEFAULT_OWNED_PART_IDS, computeShipStats } from './partCatalog';
 import {
   auth,
   signInWithGooglePopup,
@@ -18,6 +26,7 @@ import { VABGridBuilder } from './components/VABGridBuilder';
 import { FlightGame2D } from './components/FlightGame2D';
 import { AccountModal } from './components/AccountModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { Rocket } from 'lucide-react';
 
 const findPart = (id: string): GridPartItem =>
   GRID_PART_CATALOG.find(p => p.id === id) || GRID_PART_CATALOG[0];
@@ -69,8 +78,15 @@ function CosmoCraftApp() {
     bombLevel: 1,
     goldLevel: 1
   });
+  const [claimedMissionIds, setClaimedMissionIds] = useState<string[]>([]);
+  const [exploredPlanetIds, setExploredPlanetIds] = useState<string[]>([]);
+  const [bestAltitude, setBestAltitude] = useState<number>(0);
+  const [bestThrust, setBestThrust] = useState<number>(0);
+  const [flightsCompleted, setFlightsCompleted] = useState<number>(0);
+  const [launchedSuccessfully, setLaunchedSuccessfully] = useState<boolean>(false);
 
   // Firebase Auth & Cloud Sync State
+  const [authReady, setAuthReady] = useState<boolean>(false);
   const [user, setUser] = useState<User | null>(null);
   const [pilotName, setPilotName] = useState<string>('');
   const [profileLoaded, setProfileLoaded] = useState<boolean>(false);
@@ -112,6 +128,7 @@ function CosmoCraftApp() {
         setProfileLoaded(false);
         setNeedsRegistration(false);
         setPilotName('');
+        setAuthReady(true);
         return;
       }
 
@@ -128,6 +145,12 @@ function CosmoCraftApp() {
           );
           if (saved.upgrades) setUpgrades(saved.upgrades);
           if (saved.gridLayout) setGridState(hydrateGridFromLayout(saved.gridLayout));
+          setClaimedMissionIds(saved.claimedMissionIds || []);
+          setExploredPlanetIds(saved.exploredPlanetIds || []);
+          setBestAltitude(saved.bestAltitude || 0);
+          setBestThrust(saved.bestThrust || 0);
+          setFlightsCompleted(saved.flightsCompleted || 0);
+          setLaunchedSuccessfully(Boolean(saved.launchedSuccessfully));
           setNeedsRegistration(false);
           setProfileLoaded(true);
         } else {
@@ -140,6 +163,7 @@ function CosmoCraftApp() {
         setSyncError(err instanceof Error ? err.message : 'Lỗi tải dữ liệu Firebase.');
       } finally {
         setIsSyncing(false);
+        setAuthReady(true);
       }
     });
     return () => unsub();
@@ -159,14 +183,36 @@ function CosmoCraftApp() {
         trophies,
         ownedPartIds,
         upgrades,
-        gridState
+        gridState,
+        claimedMissionIds,
+        exploredPlanetIds,
+        bestAltitude,
+        bestThrust,
+        flightsCompleted,
+        launchedSuccessfully
       }).catch(err => {
         setSyncError(err instanceof Error ? err.message : 'Không thể đồng bộ dữ liệu.');
       });
     }, 900);
 
     return () => clearTimeout(timer);
-  }, [user, profileLoaded, needsRegistration, pilotName, gold, trophies, ownedPartIds, upgrades, gridState]);
+  }, [
+    user,
+    profileLoaded,
+    needsRegistration,
+    pilotName,
+    gold,
+    trophies,
+    ownedPartIds,
+    upgrades,
+    gridState,
+    claimedMissionIds,
+    exploredPlanetIds,
+    bestAltitude,
+    bestThrust,
+    flightsCompleted,
+    launchedSuccessfully
+  ]);
 
   const handleGoogleSignIn = async () => {
     setIsSyncing(true);
@@ -190,7 +236,13 @@ function CosmoCraftApp() {
         trophies,
         ownedPartIds,
         upgrades,
-        gridState
+        gridState,
+        claimedMissionIds,
+        exploredPlanetIds,
+        bestAltitude,
+        bestThrust,
+        flightsCompleted,
+        launchedSuccessfully
       });
       setPilotName(profile.displayName);
       setNeedsRegistration(false);
@@ -224,7 +276,13 @@ function CosmoCraftApp() {
         trophies,
         ownedPartIds,
         upgrades,
-        gridState
+        gridState,
+        claimedMissionIds,
+        exploredPlanetIds,
+        bestAltitude,
+        bestThrust,
+        flightsCompleted,
+        launchedSuccessfully
       });
       setPilotName(created.displayName);
       setNeedsRegistration(false);
@@ -247,7 +305,13 @@ function CosmoCraftApp() {
         trophies,
         ownedPartIds,
         upgrades,
-        gridState
+        gridState,
+        claimedMissionIds,
+        exploredPlanetIds,
+        bestAltitude,
+        bestThrust,
+        flightsCompleted,
+        launchedSuccessfully
       });
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Cập nhật tên thất bại.');
@@ -266,7 +330,13 @@ function CosmoCraftApp() {
         trophies,
         ownedPartIds,
         upgrades,
-        gridState
+        gridState,
+        claimedMissionIds,
+        exploredPlanetIds,
+        bestAltitude,
+        bestThrust,
+        flightsCompleted,
+        launchedSuccessfully
       });
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Lưu dữ liệu thất bại.');
@@ -278,15 +348,70 @@ function CosmoCraftApp() {
   const handleSignOut = async () => {
     await signOutAccount();
     setAccountModalOpen(false);
+    setActiveTab('vab');
+    setGold(15000);
+    setTrophies(0);
+    setOwnedPartIds(DEFAULT_OWNED_PART_IDS);
+    setUpgrades({
+      armorLevel: 1,
+      engineLevel: 1,
+      bombLevel: 1,
+      goldLevel: 1
+    });
+    setClaimedMissionIds([]);
+    setExploredPlanetIds([]);
+    setBestAltitude(0);
+    setBestThrust(0);
+    setFlightsCompleted(0);
+    setLaunchedSuccessfully(false);
+    setGridState(buildDefaultGrid());
   };
 
-  const gridPartsCount = Object.values(gridState).filter(Boolean).length;
-  const totalMass = gridPartsCount * 0.8 + 1.5;
-  const dryMass = totalMass * 0.5;
-  const totalThrust = Object.values(gridState).filter(p => p?.category === 'engine').length * 320 + 200;
+  const shipStats = computeShipStats(gridState, upgrades);
+  const totalMass = shipStats.totalMass;
+  const dryMass = Number((totalMass * 0.5).toFixed(1));
+  const totalThrust = shipStats.totalThrust;
+
+  const missionSnapshot: MissionProgressSnapshot = {
+    launchedSuccessfully,
+    bestAltitude,
+    bestThrust,
+    flightsCompleted,
+    exploredPlanetCount: exploredPlanetIds.length
+  };
+
+  const handleExplorePlanet = (planet: PlanetInfo) => {
+    if (exploredPlanetIds.includes(planet.id)) return;
+    setExploredPlanetIds(prev => (prev.includes(planet.id) ? prev : [...prev, planet.id]));
+    setGold(prev => prev + planet.exploreRewardGold);
+  };
+
+  const handleClaimMission = (mission: GameMission) => {
+    if (claimedMissionIds.includes(mission.id)) return;
+    setClaimedMissionIds(prev => (prev.includes(mission.id) ? prev : [...prev, mission.id]));
+    setGold(prev => prev + mission.rewardGold);
+    setTrophies(prev => prev + mission.rewardTrophies);
+    if (mission.rewardPartId) {
+      setOwnedPartIds(prev =>
+        prev.includes(mission.rewardPartId!) ? prev : [...prev, mission.rewardPartId!]
+      );
+    }
+  };
+
+  const handleUpdateFlightMetrics = (altitude: number, thrustUsed: number, completedBoss: boolean) => {
+    setLaunchedSuccessfully(true);
+    setBestAltitude(prev => Math.max(prev, Math.round(altitude)));
+    setBestThrust(prev => Math.max(prev, Math.round(thrustUsed)));
+    if (completedBoss) {
+      setFlightsCompleted(prev => prev + 1);
+    }
+  };
 
   const handleLaunch = () => {
-    if (gridPartsCount === 0) return;
+    if (!shipStats.readiness.isReadyToLaunch) return;
+    const fuelTons = Math.max(8, shipStats.totalFuel);
+    setLaunchedSuccessfully(true);
+    setBestThrust(prev => Math.max(prev, shipStats.totalThrust));
     setTelemetry({
       altitude: 0,
       speed: 0,
@@ -298,11 +423,11 @@ function CosmoCraftApp() {
       throttle: 1.0,
       stage: 3,
       fuelRemaining: 100,
-      totalFuelTons: 20.0,
-      maxFuelTons: 20.0,
+      totalFuelTons: fuelTons,
+      maxFuelTons: fuelTons,
       apoapsis: 0,
       periapsis: 0,
-      pitch: 85,
+      pitch: 90,
       yaw: 0,
       isOrbital: false,
       isAtmosphere: true,
@@ -315,6 +440,61 @@ function CosmoCraftApp() {
   const handleReset = () => {
     setActiveTab('vab');
   };
+
+  const isAuthenticatedAndReady = Boolean(user && profileLoaded && !needsRegistration);
+
+  if (!authReady) {
+    return (
+      <div className="w-screen h-screen bg-slate-950 flex flex-col items-center justify-center gap-4 text-white font-sans">
+        <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-cyan-600 to-blue-500 flex items-center justify-center shadow-xl shadow-cyan-500/30 animate-pulse">
+          <Rocket className="w-7 h-7 text-white" />
+        </div>
+        <div className="text-sm font-semibold text-cyan-300">
+          Đang kết nối trạm điều khiển CosmoCraft 3D...
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticatedAndReady) {
+    return (
+      <div className="w-screen h-screen bg-slate-950 overflow-hidden relative font-sans flex flex-col items-center justify-center p-4">
+        {/* Aerospace starfield background */}
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-cyan-950/50 via-slate-950 to-slate-950 pointer-events-none" />
+        <div className="relative z-10 flex flex-col items-center gap-3 mb-4 text-center">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-cyan-600 to-blue-500 flex items-center justify-center shadow-lg shadow-cyan-500/30">
+              <Rocket className="w-6 h-6 text-white" />
+            </div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-white">CosmoCraft 3D</h1>
+          </div>
+          <p className="text-xs text-slate-300 max-w-sm">
+            Vui lòng đăng nhập hoặc tạo tài khoản bằng Gmail trước khi vào xưởng lắp ráp và xuất kích!
+          </p>
+        </div>
+
+        <AccountModal
+          isOpen={true}
+          onClose={() => {}}
+          canClose={false}
+          user={user}
+          pilotName={pilotName}
+          needsRegistration={needsRegistration}
+          isSyncing={isSyncing}
+          syncError={syncError}
+          gold={gold}
+          trophies={trophies}
+          onGoogleSignIn={handleGoogleSignIn}
+          onEmailRegister={handleEmailRegister}
+          onEmailSignIn={handleEmailSignIn}
+          onCreatePilotAccount={handleCreatePilotAccount}
+          onUpdatePilotName={handleUpdatePilotName}
+          onManualSync={handleManualSync}
+          onSignOut={handleSignOut}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="w-screen h-screen bg-slate-950 overflow-hidden relative font-sans">
@@ -333,6 +513,11 @@ function CosmoCraftApp() {
           user={user}
           pilotName={pilotName}
           onOpenAccount={() => setAccountModalOpen(true)}
+          exploredPlanetIds={exploredPlanetIds}
+          onExplorePlanet={handleExplorePlanet}
+          claimedMissionIds={claimedMissionIds}
+          onClaimMission={handleClaimMission}
+          missionSnapshot={missionSnapshot}
         />
       ) : (
         <FlightGame2D
@@ -350,12 +535,14 @@ function CosmoCraftApp() {
           setOwnedPartIds={setOwnedPartIds}
           upgrades={upgrades}
           onReturnToVAB={handleReset}
+          onUpdateFlightMetrics={handleUpdateFlightMetrics}
         />
       )}
 
       <AccountModal
         isOpen={accountModalOpen}
         onClose={() => setAccountModalOpen(false)}
+        canClose={true}
         user={user}
         pilotName={pilotName}
         needsRegistration={needsRegistration}
