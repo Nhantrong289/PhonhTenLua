@@ -15,7 +15,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 0,
     fuelCapacity: 0,
     stabilityBonus: 12,
-    hpBonus: 0,
+    structureBonus: 0,
     speedBonus: 40,
     bombDamageBonus: 10,
     description: 'Chóp nón tiêu chuẩn giúp giảm lực cản không khí.'
@@ -33,7 +33,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 0,
     fuelCapacity: 0,
     stabilityBonus: 15,
-    hpBonus: 1,
+    structureBonus: 1,
     speedBonus: 0,
     bombDamageBonus: 20,
     description: 'Khoang điều khiển chính với kính cường lực.'
@@ -51,7 +51,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 0,
     fuelCapacity: 0,
     stabilityBonus: 16,
-    hpBonus: 1,
+    structureBonus: 1,
     speedBonus: 80,
     bombDamageBonus: 60,
     description: 'Đầu đạn hợp kim vàng tăng mạnh sát thương bom.'
@@ -69,10 +69,10 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 40,
     fuelCapacity: 0,
     stabilityBonus: 20,
-    hpBonus: 2,
+    structureBonus: 2,
     speedBonus: 60,
     bombDamageBonus: 80,
-    description: 'Buồng lái năng lượng cao bọc giáp toàn phần.'
+    description: 'Buồng lái năng lượng cao tích hợp lõi Plasma.'
   },
   {
     id: 'nose_stealth',
@@ -87,7 +87,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 0,
     fuelCapacity: 0,
     stabilityBonus: 22,
-    hpBonus: 1,
+    structureBonus: 1,
     speedBonus: 130,
     bombDamageBonus: 45,
     description: 'Thiết kế góc cạnh cắt gió tăng vọt tốc độ cơ động.'
@@ -105,7 +105,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 30,
     fuelCapacity: 2,
     stabilityBonus: 18,
-    hpBonus: 2,
+    structureBonus: 2,
     speedBonus: 90,
     bombDamageBonus: 70,
     description: 'Tích tụ bức xạ sao giúp cường hóa sức công phá.'
@@ -123,10 +123,10 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 0,
     fuelCapacity: 0,
     stabilityBonus: 24,
-    hpBonus: 3,
+    structureBonus: 3,
     speedBonus: 70,
     bombDamageBonus: 65,
-    description: 'Khoang chỉ huy hạng nặng bọc thép đôi.'
+    description: 'Khoang chỉ huy hạng nặng chịu tải cao.'
   },
   {
     id: 'cockpit_cyber',
@@ -141,7 +141,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 50,
     fuelCapacity: 0,
     stabilityBonus: 28,
-    hpBonus: 2,
+    structureBonus: 2,
     speedBonus: 140,
     bombDamageBonus: 100,
     description: 'Hệ thống ngắm bắn lượng tử tăng sát thương bom.'
@@ -159,7 +159,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 80,
     fuelCapacity: 0,
     stabilityBonus: 26,
-    hpBonus: 3,
+    structureBonus: 3,
     speedBonus: 120,
     bombDamageBonus: 150,
     description: 'Mũi tên lửa tối thượng chuyên diệt Boss liên thiên hà.'
@@ -179,7 +179,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 0,
     fuelCapacity: 2,
     stabilityBonus: 8,
-    hpBonus: 0,
+    structureBonus: 0,
     speedBonus: 0,
     bombDamageBonus: 0,
     description: 'Thân hợp kim nhẹ dễ lắp ghép chịu tải tốt.'
@@ -197,14 +197,14 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 0,
     fuelCapacity: 3,
     stabilityBonus: 12,
-    hpBonus: 1,
+    structureBonus: 1,
     speedBonus: 55,
     bombDamageBonus: 15,
     description: 'Thân hợp kim siêu nhẹ tối ưu hóa tốc độ bay.'
   },
   {
     id: 'body_titan',
-    name: 'Thân Giáp Titan Đen',
+    name: 'Thân Titan Đen Siêu Bền',
     type: 'tank_heavy',
     color: '#475569',
     shapeType: 'body_titan',
@@ -215,10 +215,10 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 0,
     fuelCapacity: 4,
     stabilityBonus: 14,
-    hpBonus: 2,
+    structureBonus: 2,
     speedBonus: 0,
     bombDamageBonus: 30,
-    description: 'Khung thép cường lực giúp chống chịu đạn Boss.'
+    description: 'Khung thép cường lực giúp ổn định thân tàu khi bay.'
   },
   {
     id: 'body_reactor',
@@ -233,14 +233,14 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 120,
     fuelCapacity: 5,
     stabilityBonus: 12,
-    hpBonus: 2,
+    structureBonus: 2,
     speedBonus: 45,
     bombDamageBonus: 110,
     description: 'Nạp năng lượng trực tiếp vào động cơ và đầu đạn.'
   },
   {
     id: 'body_obsidian',
-    name: 'Thân Siêu Giáp Hắc Diện',
+    name: 'Thân Hợp Kim Hắc Diện',
     type: 'tank_heavy',
     color: '#1e293b',
     shapeType: 'body_obsidian',
@@ -251,10 +251,10 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 0,
     fuelCapacity: 5,
     stabilityBonus: 18,
-    hpBonus: 4,
+    structureBonus: 4,
     speedBonus: 25,
     bombDamageBonus: 50,
-    description: 'Lớp giáp tổng hợp hấp thụ chấn động va chạm cực đại.'
+    description: 'Lớp vỏ tổng hợp hấp thụ chấn động va chạm cực đại.'
   },
 
   // ================= 3. BÌNH NHIÊN LIỆU (FUEL TANKS - 5) =================
@@ -271,7 +271,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 0,
     fuelCapacity: 18,
     stabilityBonus: 6,
-    hpBonus: 1,
+    structureBonus: 1,
     speedBonus: 20,
     bombDamageBonus: 0,
     description: 'Bình nhiên liệu tiêu chuẩn dung tích 18 tấn.'
@@ -289,7 +289,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 0,
     fuelCapacity: 12,
     stabilityBonus: 8,
-    hpBonus: 0,
+    structureBonus: 0,
     speedBonus: 30,
     bombDamageBonus: 0,
     description: 'Bình hydro lỏng gọn nhẹ dễ gắn thêm hai bên thân.'
@@ -307,7 +307,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 60,
     fuelCapacity: 28,
     stabilityBonus: 10,
-    hpBonus: 2,
+    structureBonus: 2,
     speedBonus: 65,
     bombDamageBonus: 40,
     description: 'Chứa nhiên liệu siêu lạnh mật độ cao 28 tấn.'
@@ -325,7 +325,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 110,
     fuelCapacity: 36,
     stabilityBonus: 14,
-    hpBonus: 2,
+    structureBonus: 2,
     speedBonus: 90,
     bombDamageBonus: 90,
     description: 'Bình plasma nén 36 tấn khuếch đại toàn diện tên lửa.'
@@ -343,7 +343,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 180,
     fuelCapacity: 52,
     stabilityBonus: 16,
-    hpBonus: 3,
+    structureBonus: 3,
     speedBonus: 110,
     bombDamageBonus: 140,
     description: 'Khoang nhiên liệu tinh tú 52 tấn cho hành trình sâu.'
@@ -363,7 +363,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 0,
     fuelCapacity: 0,
     stabilityBonus: 18,
-    hpBonus: 0,
+    structureBonus: 0,
     speedBonus: 35,
     bombDamageBonus: 0,
     description: 'Cánh ổn định bên trái giúp giữ hướng bay vững.'
@@ -381,7 +381,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 0,
     fuelCapacity: 0,
     stabilityBonus: 18,
-    hpBonus: 0,
+    structureBonus: 0,
     speedBonus: 35,
     bombDamageBonus: 0,
     description: 'Cánh ổn định bên phải giúp giữ hướng bay vững.'
@@ -399,7 +399,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 35,
     fuelCapacity: 0,
     stabilityBonus: 24,
-    hpBonus: 1,
+    structureBonus: 1,
     speedBonus: 110,
     bombDamageBonus: 25,
     description: 'Cánh chiến đấu tốc độ cao gắn bộ ổn áp trái.'
@@ -417,7 +417,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 35,
     fuelCapacity: 0,
     stabilityBonus: 24,
-    hpBonus: 1,
+    structureBonus: 1,
     speedBonus: 110,
     bombDamageBonus: 25,
     description: 'Cánh chiến đấu tốc độ cao gắn bộ ổn áp phải.'
@@ -435,7 +435,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 0,
     fuelCapacity: 0,
     stabilityBonus: 26,
-    hpBonus: 1,
+    structureBonus: 1,
     speedBonus: 140,
     bombDamageBonus: 30,
     description: 'Cánh xé gió bên trái giảm tối đa lực cản.'
@@ -453,7 +453,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 0,
     fuelCapacity: 0,
     stabilityBonus: 26,
-    hpBonus: 1,
+    structureBonus: 1,
     speedBonus: 140,
     bombDamageBonus: 30,
     description: 'Cánh xé gió bên phải giảm tối đa lực cản.'
@@ -471,10 +471,10 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 45,
     fuelCapacity: 4,
     stabilityBonus: 28,
-    hpBonus: 2,
+    structureBonus: 2,
     speedBonus: 150,
     bombDamageBonus: 55,
-    description: 'Cánh pin mặt trời trái gia tăng giáp & hỏa lực.'
+    description: 'Cánh pin mặt trời trái tăng độ ổn định & hỏa lực.'
   },
   {
     id: 'wing_solar_right',
@@ -489,10 +489,10 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 45,
     fuelCapacity: 4,
     stabilityBonus: 28,
-    hpBonus: 2,
+    structureBonus: 2,
     speedBonus: 150,
     bombDamageBonus: 55,
-    description: 'Cánh pin mặt trời phải gia tăng giáp & hỏa lực.'
+    description: 'Cánh pin mặt trời phải tăng độ ổn định & hỏa lực.'
   },
   {
     id: 'wing_canard',
@@ -507,7 +507,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 0,
     fuelCapacity: 0,
     stabilityBonus: 36,
-    hpBonus: 2,
+    structureBonus: 2,
     speedBonus: 190,
     bombDamageBonus: 70,
     description: 'Bộ cánh kép trung tâm nâng cao khả năng bẻ lái tức thì.'
@@ -527,7 +527,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 240,
     fuelCapacity: 0,
     stabilityBonus: 5,
-    hpBonus: 0,
+    structureBonus: 0,
     speedBonus: 60,
     bombDamageBonus: 0,
     description: 'Động cơ phản lực đơn 240 kN gọn nhẹ.'
@@ -545,7 +545,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 420,
     fuelCapacity: 0,
     stabilityBonus: 6,
-    hpBonus: 0,
+    structureBonus: 0,
     speedBonus: 110,
     bombDamageBonus: 15,
     description: 'Động cơ đôi công suất 420 kN cho tên lửa hạng trung.'
@@ -563,7 +563,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 580,
     fuelCapacity: 0,
     stabilityBonus: 6,
-    hpBonus: 0,
+    structureBonus: 0,
     speedBonus: 165,
     bombDamageBonus: 35,
     description: 'Buồng đốt phụ tạo lực đẩy bùng nổ 580 kN.'
@@ -581,7 +581,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 680,
     fuelCapacity: 0,
     stabilityBonus: 10,
-    hpBonus: 1,
+    structureBonus: 1,
     speedBonus: 195,
     bombDamageBonus: 40,
     description: 'Động cơ hydro lỏng siêu lạnh 680 kN bền bỉ.'
@@ -599,7 +599,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 820,
     fuelCapacity: 0,
     stabilityBonus: 12,
-    hpBonus: 1,
+    structureBonus: 1,
     speedBonus: 220,
     bombDamageBonus: 50,
     description: 'Động cơ tối tân phóng tia đẩy xanh 820 kN.'
@@ -617,7 +617,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 980,
     fuelCapacity: 0,
     stabilityBonus: 8,
-    hpBonus: 2,
+    structureBonus: 2,
     speedBonus: 240,
     bombDamageBonus: 75,
     description: 'Lò nhiệt hạch 980 kN đẩy tàu xuyên bão thiên thạch.'
@@ -635,7 +635,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 1250,
     fuelCapacity: 0,
     stabilityBonus: 15,
-    hpBonus: 2,
+    structureBonus: 2,
     speedBonus: 290,
     bombDamageBonus: 95,
     description: 'Bẻ cong không-thời gian tạo lực đẩy 1250 kN.'
@@ -653,7 +653,7 @@ export const GRID_PART_CATALOG: GridPartItem[] = [
     thrustBonus: 1650,
     fuelCapacity: 0,
     stabilityBonus: 18,
-    hpBonus: 3,
+    structureBonus: 3,
     speedBonus: 350,
     bombDamageBonus: 130,
     description: 'Động cơ huyền thoại 1650 kN từ chân trời sự kiện.'
@@ -672,7 +672,6 @@ export const computeShipStats = (
   gridState: Record<string, GridPartItem | null>,
   upgrades: ShipUpgrades
 ): ComputedShipStats => {
-  let partHp = 0;
   let partSpeed = 0;
   let partBombDmg = 0;
   let count = 0;
@@ -702,7 +701,6 @@ export const computeShipStats = (
     rawThrust += part.thrustBonus || 0;
     totalFuel += part.fuelCapacity || 0;
     rawStability += part.stabilityBonus || 0;
-    partHp += part.hpBonus || 0;
     partSpeed += part.speedBonus || 0;
     partBombDmg += part.bombDamageBonus || 0;
 
@@ -760,7 +758,6 @@ export const computeShipStats = (
     }
   }
 
-  const maxHp = 2 + Math.min(10, Math.floor(partHp / 2)) + (upgrades.armorLevel - 1);
   const maneuverSpeed = 860 + partSpeed + (upgrades.engineLevel - 1) * 140 + Math.round(stability * 1.5);
   const bombDamage = 200 + partBombDmg + (upgrades.bombLevel - 1) * 90;
   const goldMultiplier = 1 + (upgrades.goldLevel - 1) * 0.25;
@@ -774,7 +771,6 @@ export const computeShipStats = (
     twr,
     flyabilityScore,
     flyabilityLabel,
-    maxHp,
     maneuverSpeed,
     bombDamage,
     goldMultiplier,

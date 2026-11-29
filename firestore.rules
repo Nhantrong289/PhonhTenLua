@@ -54,7 +54,22 @@ service cloud.firestore {
         && (!('bestAltitude' in data) || (data.bestAltitude is number && data.bestAltitude >= 0 && data.bestAltitude <= 100000000))
         && (!('bestThrust' in data) || (data.bestThrust is number && data.bestThrust >= 0 && data.bestThrust <= 10000000))
         && (!('flightsCompleted' in data) || (data.flightsCompleted is int && data.flightsCompleted >= 0 && data.flightsCompleted <= 1000000))
-        && (!('launchedSuccessfully' in data) || (data.launchedSuccessfully is bool));
+        && (!('launchedSuccessfully' in data) || (data.launchedSuccessfully is bool))
+        && (!('unlockedPlanetIds' in data) || (
+          data.unlockedPlanetIds is list
+          && data.unlockedPlanetIds.size() <= 10
+          && (data.unlockedPlanetIds.size() == 0 || data.unlockedPlanetIds[0] is string)
+        ))
+        && (!('completedPlanetIds' in data) || (
+          data.completedPlanetIds is list
+          && data.completedPlanetIds.size() <= 10
+          && (data.completedPlanetIds.size() == 0 || data.completedPlanetIds[0] is string)
+        ))
+        && (!('selectedPlanetId' in data) || (
+          data.selectedPlanetId is string
+          && data.selectedPlanetId.size() >= 1
+          && data.selectedPlanetId.size() <= 32
+        ));
     }
 
     function isValidUserProfile(data, userId) {
@@ -83,6 +98,9 @@ service cloud.firestore {
           'bestThrust',
           'flightsCompleted',
           'launchedSuccessfully',
+          'unlockedPlanetIds',
+          'completedPlanetIds',
+          'selectedPlanetId',
           'createdAt',
           'updatedAt'
         ])
@@ -157,6 +175,9 @@ service cloud.firestore {
           'bestThrust',
           'flightsCompleted',
           'launchedSuccessfully',
+          'unlockedPlanetIds',
+          'completedPlanetIds',
+          'selectedPlanetId',
           'updatedAt'
         ]);
 

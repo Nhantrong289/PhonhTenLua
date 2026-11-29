@@ -1,6 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FlightTelemetry, RocketStage, GridPartItem, ShipUpgrades } from '../types';
+import {
+  FlightTelemetry,
+  RocketStage,
+  GridPartItem,
+  ShipUpgrades,
+  RocketSubsystem,
+  PartHealthMap,
+  PlanetStageId
+} from '../types';
 import { GRID_PART_CATALOG, computeShipStats } from '../partCatalog';
+import { getPlanetById, getNextPlanetId } from '../solarAndMissions';
+import {
+  findExactRocketBlockHit,
+  getRocketLocalBounds,
+  getRocketWorldBlocks,
+  renderPlanetBackdrop,
+  renderPlanetBossSprite
+} from './flightVisualsAndHitbox';
 import { renderPartVectorSvg } from './VABGridBuilder';
 import {
   Trophy,
@@ -14,7 +30,6 @@ import {
   Skull,
   Package,
   Sparkles,
-  Shield,
   Pause,
   Play,
   Fuel,
@@ -22,7 +37,12 @@ import {
   ChevronUp,
   ChevronDown,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  AlertTriangle,
+  Wrench,
+  Unlock,
+  Snowflake,
+  Wind
 } from 'lucide-react';
 
 interface FlightGame2DProps {
@@ -39,6 +59,9 @@ interface FlightGame2DProps {
   ownedPartIds: string[];
   setOwnedPartIds: React.Dispatch<React.SetStateAction<string[]>>;
   upgrades: ShipUpgrades;
+  initialPlanetId: string;
+  onSelectPlanetStage: (planetId: string) => void;
+  onCompletePlanetStage: (planetId: string) => void;
   onReturnToVAB: () => void;
   onUpdateFlightMetrics: (altitude: number, thrustUsed: number, completedBoss: boolean) => void;
 }
@@ -94,6 +117,15 @@ interface BossProjectile {
   waveAmp?: number;
   wavePhase?: number;
   age?: number;
+  kind?: 'orb' | 'toxic_cloud' | 'frost_wave' | 'ice_shard' | 'stone';
+}
+
+interface HeatZone {
+  x: number;
+  y: number;
+  radius: number;
+  warningTimer: number;
+  activeTimer: number;
 }
 
 interface Particle {
@@ -116,15 +148,88 @@ interface FloatingText {
   life: number;
 }
 
-type BossArchetype =
-  | 'ufo_scout'
-  | 'ufo_mothership'
-  | 'void_overlord'
-  | 'solar_titan'
-  | 'cryo_leviathan'
-  | 'mecha_kraken'
-  | 'astro_phoenix'
-  | 'singularity_core';
+interface DebrisPiece {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  angVel: number;
+  life: number;
+  maxLife: number;
+  part: GridPartItem;
+}
+
+interface ShockwaveRing {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  life: number;
+  maxLife: number;
+}
+
+const SUBSYSTEM_ORDER: { key: RocketSubsystem; label: string }[] = [
+  { key: 'body', label: 'Thân' },
+  { key: 'engine', label: 'Động cơ' },
+  { key: 'fuel', label: 'Bình nhiên liệu' },
+  { key: 'wing', label: 'Cánh ổn định' },
+  { key: 'cockpit', label: 'Đầu tên lửa' }
+];
+
+const SUBSYSTEM_FULL_NAME: Record<RocketSubsystem, string> = {
+  body: 'Thân tên lửa',
+  engine: 'Động cơ',
+  fuel: 'Bình nhiên liệu',
+  wing: 'Cánh ổn định',
+  cockpit: 'Đầu tên lửa'
+};
+
+const createInitialPartHealth = (): PartHealthMap => ({
+  body: 100,
+  engine: 100,
+  fuel: 100,
+  wing: 100,
+  cockpit: 100
+});
+
+const getPartStatusStyle = (pct: number) => {
+  if (pct >= 75) {
+    return {
+      barClass: 'bg-emerald-500',
+      textClass: 'text-emerald-400',
+      label: 'Tốt'
+    };
+  }
+  if (pct >= 45) {
+    return {
+      barClass: 'bg-amber-400',
+      textClass: 'text-amber-300',
+      label: 'Hư hỏng nhẹ'
+    };
+  }
+  if (pct >= 20) {
+    return {
+      barClass: 'bg-orange-500',
+      textClass: 'text-orange-400',
+      label: 'Hư hỏng nghiêm trọng'
+    };
+  }
+  return {
+    barClass: 'bg-red-500',
+    textClass: 'text-red-400',
+    label: 'Gần như hỏng'
+  };
+};
+
+const formatFlightDuration = (seconds: number) => {
+  const total = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return mins > 0 ? `${mins}p ${secs.toString().padStart(2, '0')}s` : `${secs} giây`;
+};
+
+type BossArchetype = PlanetStageId;
 
 interface BossState {
   active: boolean;
@@ -140,12 +245,17 @@ interface BossState {
   radius: number;
   phaseTimer: number;
   attackCooldown: number;
+  restTimer: number;
+  attackBurstCount: number;
   laserState: 'idle' | 'warning' | 'firing';
   laserX: number;
   laserTimer: number;
   dashState: 'idle' | 'telegraph' | 'dashing' | 'returning';
   dashTimer: number;
   dashDirX: number;
+  shieldActive: boolean;
+  shieldTimer: number;
+  shieldCooldown: number;
   spiralAngle: number;
   hitFlash: number;
   defeated: boolean;
@@ -158,81 +268,24 @@ interface ChestReward {
   part?: GridPartItem;
 }
 
-const getBossConfig = (level: number): {
+const getBossConfig = (planetId: string): {
   archetype: BossArchetype;
   name: string;
   skillLabel: string;
   maxHp: number;
   radius: number;
+  speed: number;
 } => {
-  const mod = (level - 1) % 8;
-  const hpScale = 1 + (level - 1) * 0.4;
-  switch (mod) {
-    case 0:
-      return {
-        archetype: 'ufo_scout',
-        name: `UFO Trinh Sát Zeta (Màn ${level})`,
-        skillLabel: 'Kỹ năng: Loạt Đạn Plasma Ba Hướng',
-        maxHp: Math.round(1000 * hpScale),
-        radius: 56
-      };
-    case 1:
-      return {
-        archetype: 'ufo_mothership',
-        name: `Mẫu Hạm Hủy Diệt Omega (Màn ${level})`,
-        skillLabel: 'Kỹ năng: Tia Laser Quét & Mưa Thiên Thạch',
-        maxHp: Math.round(1350 * hpScale),
-        radius: 68
-      };
-    case 2:
-      return {
-        archetype: 'void_overlord',
-        name: `Chiến Hạm Lõi Hư Không (Màn ${level})`,
-        skillLabel: 'Kỹ năng: Vòng Đạn Xoắn Ốc & Lao Kích',
-        maxHp: Math.round(1600 * hpScale),
-        radius: 64
-      };
-    case 3:
-      return {
-        archetype: 'solar_titan',
-        name: `Thần Khí Mặt Trời Helios (Màn ${level})`,
-        skillLabel: 'Kỹ năng: Bão Cầu Lửa Tỏa Tròn & Tia Nắng',
-        maxHp: Math.round(1750 * hpScale),
-        radius: 66
-      };
-    case 4:
-      return {
-        archetype: 'cryo_leviathan',
-        name: `Thủy Quái Băng Giá Cryo (Màn ${level})`,
-        skillLabel: 'Kỹ năng: Mưa Mảnh Băng Đuổi Theo',
-        maxHp: Math.round(1900 * hpScale),
-        radius: 64
-      };
-    case 5:
-      return {
-        archetype: 'mecha_kraken',
-        name: `Bạch Tuộc Cơ Khí Kraken (Màn ${level})`,
-        skillLabel: 'Kỹ năng: Xúc Tu Quét & Đạn Từ Trường',
-        maxHp: Math.round(2050 * hpScale),
-        radius: 66
-      };
-    case 6:
-      return {
-        archetype: 'astro_phoenix',
-        name: `Phượng Hoàng Vũ Trụ Fenix (Màn ${level})`,
-        skillLabel: 'Kỹ năng: Vũ Điệu Lửa Chữ V & Lao Xoáy',
-        maxHp: Math.round(2200 * hpScale),
-        radius: 64
-      };
-    default:
-      return {
-        archetype: 'singularity_core',
-        name: `Lõi Hố Đen Vĩnh Cửu (Màn ${level})`,
-        skillLabel: 'Kỹ năng: Lực Hút Hố Đen & Xoáy Năng Lượng',
-        maxHp: Math.round(2400 * hpScale),
-        radius: 68
-      };
-  }
+  const planet = getPlanetById(planetId);
+  const stage = planet.stageOrder || 1;
+  return {
+    archetype: planet.id as BossArchetype,
+    name: `${planet.bossName || 'Boss Vũ Trụ'} · ${planet.name}`,
+    skillLabel: `Kỹ năng: ${planet.bossSkills || 'Tấn công đa hướng'}`,
+    maxHp: planet.bossMaxHp || 900 + (stage - 1) * 350,
+    radius: stage >= 5 ? 64 : 58,
+    speed: planet.id === 'venus' ? 300 : planet.id === 'earth' ? 265 : 175 + stage * 24
+  };
 };
 
 const createMeteor = (x: number, y: number, vx: number, vy: number, radius: number): Meteor => {
@@ -276,6 +329,9 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
   ownedPartIds,
   setOwnedPartIds,
   upgrades,
+  initialPlanetId,
+  onSelectPlanetStage,
+  onCompletePlanetStage,
   onReturnToVAB,
   onUpdateFlightMetrics
 }) => {
@@ -283,10 +339,22 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const shipStats = computeShipStats(gridState, upgrades);
+  const startPlanet = getPlanetById(initialPlanetId);
 
-  const [currentLevel, setCurrentLevel] = useState<number>(1);
-  const [levelDistanceGoal, setLevelDistanceGoal] = useState<number>(28000);
-  const [shipHp, setShipHp] = useState<number>(shipStats.maxHp);
+  const [currentPlanetId, setCurrentPlanetId] = useState<string>(startPlanet.id);
+  const activePlanet = getPlanetById(currentPlanetId);
+  const currentLevel = activePlanet.stageOrder || 1;
+  const levelDistanceGoal = activePlanet.stageGoalAltitude || 22000;
+
+  const [partHealthHud, setPartHealthHud] = useState<PartHealthMap>(createInitialPartHealth);
+  const [statusPanelCollapsed, setStatusPanelCollapsed] = useState<boolean>(false);
+  const [collisionCountHud, setCollisionCountHud] = useState<number>(0);
+  const [flightTimeHud, setFlightTimeHud] = useState<number>(0);
+  const [impactNotice, setImpactNotice] = useState<{ text: string; severity: 'warn' | 'crit' } | null>(null);
+  const [flightWarningBanner, setFlightWarningBanner] = useState<string | null>(null);
+  const [frostActiveHud, setFrostActiveHud] = useState<boolean>(false);
+  const [windActiveHud, setWindActiveHud] = useState<number>(0);
+  const [damagedPartsSummary, setDamagedPartsSummary] = useState<{ key: RocketSubsystem; label: string; hp: number }[]>([]);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [countdownDisplay, setCountdownDisplay] = useState<number | 'PHÓNG!' | null>(3);
   const [totalAltitudeHud, setTotalAltitudeHud] = useState<number>(0);
@@ -298,7 +366,10 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
   const [chestModalOpen, setChestModalOpen] = useState<boolean>(false);
   const [chestOpened, setChestOpened] = useState<boolean>(false);
   const [chestReward, setChestReward] = useState<ChestReward | null>(null);
+  const [unlockedNextPlanetName, setUnlockedNextPlanetName] = useState<string | null>(null);
+  const [finalStageCleared, setFinalStageCleared] = useState<boolean>(false);
 
+  const planetIdRef = useRef(currentPlanetId);
   const levelRef = useRef(currentLevel);
   const goalRef = useRef(levelDistanceGoal);
   const gridRef = useRef(gridState);
@@ -306,7 +377,10 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
   const ownedRef = useRef(ownedPartIds);
   const pausedRef = useRef(isPaused);
   const metricsCallbackRef = useRef(onUpdateFlightMetrics);
+  const completePlanetCallbackRef = useRef(onCompletePlanetStage);
+  const noticeTimeoutRef = useRef<number | null>(null);
 
+  planetIdRef.current = currentPlanetId;
   levelRef.current = currentLevel;
   goalRef.current = levelDistanceGoal;
   gridRef.current = gridState;
@@ -314,6 +388,7 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
   ownedRef.current = ownedPartIds;
   pausedRef.current = isPaused;
   metricsCallbackRef.current = onUpdateFlightMetrics;
+  completePlanetCallbackRef.current = onCompletePlanetStage;
 
   const [bossHud, setBossHud] = useState<{
     active: boolean;
@@ -322,6 +397,7 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
     hp: number;
     maxHp: number;
     archetype: BossArchetype;
+    shieldActive: boolean;
   } | null>(null);
 
   const initialFuel = Math.max(8, shipStats.totalFuel || telemetry.maxFuelTons || 20);
@@ -331,25 +407,56 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
     cumulativeAltitudeBase: 0,
     speed: 0,
     maxSpeed: 0,
+    flightTime: 0,
     fuel: initialFuel,
     maxFuel: initialFuel,
-    hp: shipStats.maxHp,
-    maxHp: shipStats.maxHp,
+    partHealth: createInitialPartHealth(),
+    partHitCooldowns: {
+      body: 0,
+      engine: 0,
+      fuel: 0,
+      wing: 0,
+      cockpit: 0
+    } as Record<RocketSubsystem, number>,
+    partFlashTimers: {} as Record<string, number>,
+    collisionCount: 0,
+    damagedPartsEver: new Set<RocketSubsystem>(),
+    explodedParts: new Set<RocketSubsystem>(),
     shipX: 480,
     shipY: 500,
     initializedPos: false,
     velX: 0,
     velY: 0,
     tilt: 0,
+    wingDriftPhase: 0,
+    shakeTimer: 0,
+    shakeIntensity: 0,
+    shipImpactFlash: 0,
+    isFalling: false,
+    fallTimer: 0,
+    fallReason: '',
+    isExploding: false,
+    explosionTimer: 0,
+    explosionReason: '',
+    explosionFlash: 0,
+    debris: [] as DebrisPiece[],
+    shockwaves: [] as ShockwaveRing[],
     launchPhase: 'countdown' as 'countdown' | 'flying',
     countdownTimer: 3.0,
     liftoffTimer: 0,
     smokeSpawnAcc: 0,
+    leakSpawnAcc: 0,
     meteors: [] as Meteor[],
     coins: [] as Coin[],
     bombPickups: [] as BombPickup[],
     activeBombs: [] as ActiveBomb[],
     bossProjectiles: [] as BossProjectile[],
+    heatZones: [] as HeatZone[],
+    windForce: 0,
+    windTimer: 0,
+    dustStormTimer: 0,
+    frostDebuffTimer: 0,
+    vortexPullTimer: 0,
     particles: [] as Particle[],
     floatingTexts: [] as FloatingText[],
     bombSpawnTimer: 1.5,
@@ -360,8 +467,7 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
       ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false
     },
     isDead: false,
-    levelWon: false,
-    invulnerableTimer: 0
+    levelWon: false
   });
 
   useEffect(() => {
@@ -392,6 +498,10 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      if (noticeTimeoutRef.current !== null) {
+        window.clearTimeout(noticeTimeoutRef.current);
+        noticeTimeoutRef.current = null;
+      }
     };
   }, [onReturnToVAB]);
 
@@ -427,11 +537,33 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
     s.velX = 0;
     s.velY = 0;
     s.tilt = 0;
+    s.wingDriftPhase = 0;
+    s.shakeTimer = 0;
+    s.shakeIntensity = 0;
+    s.shipImpactFlash = 0;
+    s.isFalling = false;
+    s.fallTimer = 0;
+    s.fallReason = '';
+    s.isExploding = false;
+    s.explosionTimer = 0;
+    s.explosionReason = '';
+    s.explosionFlash = 0;
+    s.debris = [];
+    s.shockwaves = [];
+    s.partFlashTimers = {};
+    s.partHitCooldowns = { body: 0, engine: 0, fuel: 0, wing: 0, cockpit: 0 };
+    s.explodedParts = new Set<RocketSubsystem>();
     s.meteors = [];
     s.coins = [];
     s.bombPickups = [];
     s.activeBombs = [];
     s.bossProjectiles = [];
+    s.heatZones = [];
+    s.windForce = 0;
+    s.windTimer = 0;
+    s.dustStormTimer = 0;
+    s.frostDebuffTimer = 0;
+    s.vortexPullTimer = 0;
     s.particles = [];
     s.floatingTexts = [];
     s.bombSpawnTimer = 1.2;
@@ -443,7 +575,6 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
     s.launchPhase = 'flying';
     s.countdownTimer = 0;
     s.liftoffTimer = 0.01;
-    s.invulnerableTimer = 1.6;
     setCountdownDisplay('PHÓNG!');
     setTimeout(() => setCountdownDisplay(null), 700);
   };
@@ -455,8 +586,10 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
     s.cumulativeAltitudeBase = 0;
     s.speed = 0;
     s.maxSpeed = 0;
-    s.hp = statsRef.current.maxHp;
-    s.maxHp = statsRef.current.maxHp;
+    s.flightTime = 0;
+    s.partHealth = createInitialPartHealth();
+    s.collisionCount = 0;
+    s.damagedPartsEver = new Set<RocketSubsystem>();
     s.maxFuel = freshFuel;
     s.fuel = freshFuel;
     s.boss = null;
@@ -465,32 +598,57 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
     s.launchPhase = 'countdown';
     s.countdownTimer = 3.0;
     s.liftoffTimer = 0;
-    s.invulnerableTimer = 2.0;
+    s.keys = {
+      w: false, s: false, a: false, d: false,
+      W: false, S: false, A: false, D: false,
+      ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false
+    };
     resetArenaEntities();
-    setCurrentLevel(1);
-    setLevelDistanceGoal(28000);
     setIsPaused(false);
     setCountdownDisplay(3);
     setTotalAltitudeHud(0);
     setSpeedHud(0);
     setMaxSpeedReached(0);
     setFuelHudPct(100);
-    setShipHp(s.hp);
+    setFlightTimeHud(0);
+    setCollisionCountHud(0);
+    setFrostActiveHud(false);
+    setWindActiveHud(0);
+    setPartHealthHud(createInitialPartHealth());
+    setImpactNotice(null);
+    setFlightWarningBanner(null);
+    setDamagedPartsSummary([]);
     setBossHud(null);
     setGameOver(false);
+    setGameOverReason('');
     setChestModalOpen(false);
     setChestOpened(false);
     setChestReward(null);
+    setUnlockedNextPlanetName(null);
+    setFinalStageCleared(false);
   };
 
   const handleReviveGame = () => {
     const s = stateRef.current;
-    s.hp = statsRef.current.maxHp;
+    s.partHealth = {
+      body: Math.max(75, s.partHealth.body),
+      engine: Math.max(75, s.partHealth.engine),
+      fuel: Math.max(75, s.partHealth.fuel),
+      wing: Math.max(75, s.partHealth.wing),
+      cockpit: Math.max(75, s.partHealth.cockpit)
+    };
     s.fuel = Math.max(s.fuel, s.maxFuel * 0.65);
     s.isDead = false;
-    s.invulnerableTimer = 2.5;
+    s.isExploding = false;
+    s.isFalling = false;
+    s.fallTimer = 0;
+    s.frostDebuffTimer = 0;
+    s.explodedParts = new Set<RocketSubsystem>();
+    s.debris = [];
+    s.shockwaves = [];
     s.meteors = [];
     s.bossProjectiles = [];
+    s.heatZones = [];
     if (s.boss) {
       s.boss.laserState = 'idle';
       s.boss.dashState = 'idle';
@@ -501,9 +659,12 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
     s.shipY = canvas ? canvas.height * 0.74 : 500;
     s.velX = 0;
     s.velY = 0;
+    s.tilt = 0;
     setIsPaused(false);
-    setShipHp(s.hp);
-    setFuelHudPct(Math.round((s.fuel / s.maxFuel) * 100));
+    setFrostActiveHud(false);
+    setPartHealthHud({ ...s.partHealth });
+    setFuelHudPct(Math.round((s.fuel / Math.max(1, s.maxFuel)) * 100));
+    setFlightWarningBanner(null);
     setGameOver(false);
   };
 
@@ -530,26 +691,41 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
 
   const handleNextLevel = () => {
     const s = stateRef.current;
-    const nextLevel = currentLevel + 1;
-    const nextGoal = levelDistanceGoal + 16000;
+    const nextId = getNextPlanetId(currentPlanetId);
+    if (!nextId) {
+      onReturnToVAB();
+      return;
+    }
+    const freshFuel = Math.max(8, statsRef.current.totalFuel || 18);
     s.cumulativeAltitudeBase += goalRef.current;
+    onSelectPlanetStage(nextId);
+    setCurrentPlanetId(nextId);
     setChestModalOpen(false);
     setChestOpened(false);
     setChestReward(null);
+    setUnlockedNextPlanetName(null);
+    setFinalStageCleared(false);
     setBossHud(null);
-    setCurrentLevel(nextLevel);
-    setLevelDistanceGoal(nextGoal);
     s.altitude = 0;
-    s.hp = statsRef.current.maxHp;
-    s.maxHp = statsRef.current.maxHp;
-    s.fuel = s.maxFuel;
+    s.partHealth = createInitialPartHealth();
+    s.collisionCount = 0;
+    s.damagedPartsEver = new Set<RocketSubsystem>();
+    s.maxFuel = freshFuel;
+    s.fuel = freshFuel;
     s.boss = null;
     s.isDead = false;
     s.levelWon = false;
-    s.launchPhase = 'flying';
-    s.invulnerableTimer = 1.8;
+    s.launchPhase = 'countdown';
+    s.countdownTimer = 2.5;
+    s.liftoffTimer = 0;
     resetArenaEntities();
-    setShipHp(s.hp);
+    setCountdownDisplay(3);
+    setPartHealthHud(createInitialPartHealth());
+    setFuelHudPct(100);
+    setCollisionCountHud(0);
+    setFrostActiveHud(false);
+    setWindActiveHud(0);
+    setFlightWarningBanner(null);
   };
 
   const setTouchKey = (key: 'w' | 'a' | 's' | 'd', pressed: boolean) => {
@@ -584,7 +760,7 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
       }
     };
 
-    const spawnSmoke = (x: number, y: number, spreadX = 90, vy = 85, size = 12) => {
+    const spawnSmoke = (x: number, y: number, spreadX = 90, vy = 85, size = 12, color?: string) => {
       const s = stateRef.current;
       s.particles.push({
         x: x + (Math.random() - 0.5) * 14,
@@ -593,38 +769,284 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
         vy: vy + Math.random() * 65,
         life: 0.75 + Math.random() * 0.45,
         maxLife: 1.2,
-        color: Math.random() < 0.6 ? '#cbd5e1' : '#94a3b8',
+        color: color || (Math.random() < 0.6 ? '#cbd5e1' : '#94a3b8'),
         size: size + Math.random() * 8,
         isSmoke: true
       });
     };
 
-    const damageShip = (reason: string) => {
+    const triggerRocketExplosion = (reason: string) => {
       const s = stateRef.current;
-      if (s.invulnerableTimer > 0 || s.isDead || s.levelWon || s.launchPhase === 'countdown') return;
+      if (s.isExploding || s.isDead || s.levelWon) return;
 
-      s.hp = Math.max(0, s.hp - 1);
-      setShipHp(s.hp);
-      spawnBurst(s.shipX, s.shipY, '#ef4444', 18, 260);
-      s.floatingTexts.push({
-        x: s.shipX,
-        y: s.shipY - 30,
-        text: '-1 Giáp',
-        color: '#f87171',
-        life: 0.9
+      s.isExploding = true;
+      s.explosionTimer = 1.45;
+      s.explosionReason = reason;
+      s.explosionFlash = 0.32;
+      s.shakeTimer = 0.45;
+      s.shakeIntensity = 9;
+
+      const cellSize = 24;
+      const centerR = 5;
+      const centerC = 4;
+      const cosT = Math.cos(s.tilt);
+      const sinT = Math.sin(s.tilt);
+
+      const debrisPieces: DebrisPiece[] = [];
+      Object.entries(gridRef.current).forEach(([key, part]) => {
+        if (!part || s.explodedParts.has(part.category)) return;
+        const [rStr, cStr] = key.split('-');
+        const r = parseInt(rStr, 10);
+        const c = parseInt(cStr, 10);
+        const lx = (c - centerC) * cellSize;
+        const ly = (r - centerR) * cellSize;
+        const wx = s.shipX + lx * cosT - ly * sinT;
+        const wy = s.shipY + lx * sinT + ly * cosT;
+
+        const outwardAng = Math.atan2(ly || (Math.random() - 0.5), lx || (Math.random() - 0.5)) + (Math.random() - 0.5) * 0.9;
+        const speed = 130 + Math.random() * 210;
+        debrisPieces.push({
+          x: wx,
+          y: wy,
+          vx: Math.cos(outwardAng) * speed + s.velX * 0.2,
+          vy: Math.sin(outwardAng) * speed - 40,
+          angle: s.tilt,
+          angVel: (Math.random() - 0.5) * 11,
+          life: 1.35,
+          maxLife: 1.35,
+          part
+        });
       });
 
-      if (s.hp <= 0) {
-        s.isDead = true;
-        metricsCallbackRef.current(
-          s.cumulativeAltitudeBase + s.altitude,
-          statsRef.current.totalThrust,
-          false
+      s.debris = debrisPieces;
+      s.shockwaves.push({
+        x: s.shipX,
+        y: s.shipY,
+        radius: 12,
+        maxRadius: 135,
+        life: 0.55,
+        maxLife: 0.55
+      });
+
+      spawnBurst(s.shipX, s.shipY, '#fef08a', 26, 320);
+      spawnBurst(s.shipX, s.shipY, '#fb923c', 32, 280);
+      spawnBurst(s.shipX, s.shipY, '#ef4444', 24, 240);
+      for (let k = 0; k < 10; k++) {
+        spawnSmoke(
+          s.shipX + (Math.random() - 0.5) * 40,
+          s.shipY + (Math.random() - 0.5) * 40,
+          220,
+          -40 + Math.random() * 80,
+          16,
+          k % 2 === 0 ? '#64748b' : '#475569'
         );
-        setGameOver(true);
-        setGameOverReason(reason);
-      } else {
-        s.invulnerableTimer = 1.6;
+      }
+
+      const summary = SUBSYSTEM_ORDER.filter(
+        item => s.damagedPartsEver.has(item.key) || s.partHealth[item.key] < 100
+      ).map(item => ({
+        key: item.key,
+        label: SUBSYSTEM_FULL_NAME[item.key],
+        hp: Math.round(s.partHealth[item.key])
+      }));
+      setDamagedPartsSummary(summary);
+      setFlightTimeHud(s.flightTime);
+      setCollisionCountHud(s.collisionCount);
+      setPartHealthHud({ ...s.partHealth });
+    };
+
+    const showNotice = (text: string, severity: 'warn' | 'crit') => {
+      setImpactNotice({ text, severity });
+      if (noticeTimeoutRef.current !== null) {
+        window.clearTimeout(noticeTimeoutRef.current);
+      }
+      noticeTimeoutRef.current = window.setTimeout(() => {
+        setImpactNotice(null);
+      }, 2400);
+    };
+
+    const applyPartImpact = (
+      category: RocketSubsystem,
+      damage: number,
+      impactX: number,
+      impactY: number,
+      blockKey: string | null,
+      cooldownSec = 0
+    ) => {
+      const s = stateRef.current;
+      if (s.isExploding || s.isDead || s.levelWon || s.launchPhase === 'countdown') return;
+      if (cooldownSec > 0 && s.partHitCooldowns[category] > 0) return;
+
+      if (cooldownSec > 0) {
+        s.partHitCooldowns[category] = cooldownSec;
+      }
+      const prevVal = s.partHealth[category];
+      const nextVal = Math.max(0, Math.round(prevVal - damage));
+      const actualDrop = Math.max(1, prevVal - nextVal);
+      s.partHealth[category] = nextVal;
+      s.collisionCount += 1;
+      s.damagedPartsEver.add(category);
+
+      if (blockKey) {
+        s.partFlashTimers[blockKey] = 0.28;
+      }
+      s.shipImpactFlash = 0.16;
+      s.shakeTimer = 0.22;
+      s.shakeIntensity = Math.min(7, 3 + actualDrop * 0.1);
+
+      spawnBurst(impactX, impactY, '#fef08a', 10, 180);
+      spawnBurst(impactX, impactY, '#fb923c', 12, 220);
+
+      const partShort = SUBSYSTEM_FULL_NAME[category];
+      const alertText =
+        category === 'fuel'
+          ? `Bình nhiên liệu bị rò rỉ! (-${actualDrop}%)`
+          : category === 'engine'
+          ? `Động cơ bị hư hỏng! (-${actualDrop}%)`
+          : category === 'wing'
+          ? `Cánh ổn định bị lệch! (-${actualDrop}%)`
+          : category === 'cockpit'
+          ? `Đầu tên lửa hư hỏng! (-${actualDrop}%)`
+          : `Thân tên lửa hư hỏng! (-${actualDrop}%)`;
+
+      s.floatingTexts.push({
+        x: impactX,
+        y: impactY - 14,
+        text: `${partShort} -${actualDrop}%`,
+        color: nextVal < 25 ? '#f87171' : '#fbbf24',
+        life: 1.0
+      });
+
+      showNotice(alertText, nextVal < 30 ? 'crit' : 'warn');
+
+      // Installed subsystems on this rocket
+      const installedSubs = new Set<RocketSubsystem>();
+      Object.values(gridRef.current).forEach(part => {
+        if (part) installedSubs.add(part.category);
+      });
+
+      // When any subsystem reaches 0%, that subsystem explodes & splashes minor collateral damage to others
+      if (nextVal <= 0 && !s.explodedParts.has(category)) {
+        const pendingExplosions: RocketSubsystem[] = [category];
+        const cellSize = 24;
+        const centerR = 5;
+        const centerC = 4;
+        const cosT = Math.cos(s.tilt);
+        const sinT = Math.sin(s.tilt);
+
+        while (pendingExplosions.length > 0) {
+          const targetSub = pendingExplosions.shift()!;
+          if (s.explodedParts.has(targetSub)) continue;
+
+          if (targetSub === 'body') {
+            setPartHealthHud({ ...s.partHealth });
+            setCollisionCountHud(s.collisionCount);
+            triggerRocketExplosion('Thân tên lửa phát nổ hoàn toàn khiến toàn bộ tàu vỡ vụn.');
+            return;
+          }
+
+          s.explodedParts.add(targetSub);
+
+          let sumX = 0;
+          let sumY = 0;
+          let countBlocks = 0;
+          Object.entries(gridRef.current).forEach(([key, part]) => {
+            if (!part || part.category !== targetSub) return;
+            const [rStr, cStr] = key.split('-');
+            const lx = (parseInt(cStr, 10) - centerC) * cellSize;
+            const ly = (parseInt(rStr, 10) - centerR) * cellSize;
+            const wx = s.shipX + lx * cosT - ly * sinT;
+            const wy = s.shipY + lx * sinT + ly * cosT;
+            sumX += wx;
+            sumY += wy;
+            countBlocks += 1;
+
+            const outwardAng =
+              Math.atan2(ly || (Math.random() - 0.5), lx || (Math.random() - 0.5)) +
+              (Math.random() - 0.5) * 0.85;
+            const spd = 120 + Math.random() * 190;
+            s.debris.push({
+              x: wx,
+              y: wy,
+              vx: Math.cos(outwardAng) * spd + s.velX * 0.25,
+              vy: Math.sin(outwardAng) * spd - 35,
+              angle: s.tilt,
+              angVel: (Math.random() - 0.5) * 12,
+              life: 1.15,
+              maxLife: 1.15,
+              part
+            });
+            spawnBurst(wx, wy, '#fef08a', 12, 230);
+            spawnBurst(wx, wy, '#f97316', 14, 210);
+            spawnSmoke(wx, wy, 120, -20, 14, '#64748b');
+          });
+
+          const ex = countBlocks > 0 ? sumX / countBlocks : impactX;
+          const ey = countBlocks > 0 ? sumY / countBlocks : impactY;
+          s.shockwaves.push({
+            x: ex,
+            y: ey,
+            radius: 10,
+            maxRadius: 76,
+            life: 0.45,
+            maxLife: 0.45
+          });
+
+          if (targetSub === 'fuel') {
+            s.fuel = Math.max(0, s.fuel * 0.45);
+          }
+
+          s.shakeTimer = Math.max(s.shakeTimer, 0.36);
+          s.shakeIntensity = Math.max(s.shakeIntensity, 8.5);
+          s.floatingTexts.push({
+            x: ex,
+            y: ey - 24,
+            text: `NỔ ${SUBSYSTEM_FULL_NAME[targetSub].toUpperCase()}!`,
+            color: '#ef4444',
+            life: 1.35
+          });
+          showNotice(
+            `${SUBSYSTEM_FULL_NAME[targetSub]} đã phát nổ (0%)! Ảnh hưởng nhẹ đến các bộ phận khác!`,
+            'crit'
+          );
+
+          // Collateral splash damage (~9-12%) to other surviving subsystems
+          installedSubs.forEach(otherSub => {
+            if (otherSub === targetSub || s.explodedParts.has(otherSub)) return;
+            if (s.partHealth[otherSub] <= 0) return;
+            const splashDmg = otherSub === 'body' ? 12 : 9;
+            const newHp = Math.max(0, Math.round(s.partHealth[otherSub] - splashDmg));
+            s.partHealth[otherSub] = newHp;
+            s.damagedPartsEver.add(otherSub);
+            if (newHp <= 0) {
+              pendingExplosions.push(otherSub);
+            }
+          });
+        }
+      }
+
+      setPartHealthHud({ ...s.partHealth });
+      setCollisionCountHud(s.collisionCount);
+
+      // Average health over actually installed subsystems on the rocket grid
+      const keysToAverage: RocketSubsystem[] =
+        installedSubs.size > 0
+          ? Array.from(installedSubs)
+          : ['body', 'engine', 'fuel', 'cockpit'];
+      const totalAvg =
+        keysToAverage.reduce((sum, sub) => sum + s.partHealth[sub], 0) / keysToAverage.length;
+
+      if (totalAvg <= 0 || s.explodedParts.has('body') || s.partHealth.body <= 0) {
+        triggerRocketExplosion(
+          s.partHealth.body <= 0 || s.explodedParts.has('body')
+            ? 'Thân tên lửa bị phá hủy hoàn toàn sau nhiều va chạm.'
+            : 'Tình trạng tổng thể tên lửa đã về 0%.'
+        );
+      } else if ((s.partHealth.engine <= 15 || s.explodedParts.has('engine')) && !s.isFalling) {
+        s.isFalling = true;
+        s.fallReason = s.explodedParts.has('engine')
+          ? 'Động cơ đã phát nổ và ngừng hoạt động.'
+          : 'Động cơ bị hư hỏng nghiêm trọng và ngừng hoạt động.';
       }
     };
 
@@ -640,12 +1062,61 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
       const stats = statsRef.current;
 
       if (!pausedRef.current && !s.isDead && !s.levelWon) {
-        if (s.invulnerableTimer > 0) {
-          s.invulnerableTimer = Math.max(0, s.invulnerableTimer - dt);
-        }
+        // Tick subsystem hit cooldowns, block flash timers, shake, and shockwaves
+        (['body', 'engine', 'fuel', 'wing', 'cockpit'] as RocketSubsystem[]).forEach(sub => {
+          if (s.partHitCooldowns[sub] > 0) {
+            s.partHitCooldowns[sub] = Math.max(0, s.partHitCooldowns[sub] - dt);
+          }
+        });
+        Object.keys(s.partFlashTimers).forEach(k => {
+          s.partFlashTimers[k] -= dt;
+          if (s.partFlashTimers[k] <= 0) delete s.partFlashTimers[k];
+        });
+        if (s.shakeTimer > 0) s.shakeTimer = Math.max(0, s.shakeTimer - dt);
+        if (s.shipImpactFlash > 0) s.shipImpactFlash = Math.max(0, s.shipImpactFlash - dt);
+        if (s.explosionFlash > 0) s.explosionFlash = Math.max(0, s.explosionFlash - dt);
 
-        // Handle Pre-Launch Countdown Sequence with 2D Ignition Fire & Smoke
-        if (s.launchPhase === 'countdown') {
+        // If rocket is exploding: animate debris, shockwaves & particles, then open failure modal
+        if (s.isExploding) {
+          s.explosionTimer -= dt;
+          for (let i = s.debris.length - 1; i >= 0; i--) {
+            const d = s.debris[i];
+            d.x += d.vx * dt;
+            d.y += d.vy * dt;
+            d.vy += 120 * dt;
+            d.vx *= 1 - 0.6 * dt;
+            d.angle += d.angVel * dt;
+            d.life -= dt;
+            if (d.life <= 0) s.debris.splice(i, 1);
+          }
+          for (let i = s.shockwaves.length - 1; i >= 0; i--) {
+            const sw = s.shockwaves[i];
+            sw.life -= dt;
+            const prog = 1 - Math.max(0, sw.life / sw.maxLife);
+            sw.radius = 12 + (sw.maxRadius - 12) * prog;
+            if (sw.life <= 0) s.shockwaves.splice(i, 1);
+          }
+          for (let i = s.particles.length - 1; i >= 0; i--) {
+            const pt = s.particles[i];
+            pt.x += pt.vx * dt;
+            pt.y += pt.vy * dt;
+            if (pt.isSmoke) pt.size += 12 * dt;
+            pt.life -= dt;
+            if (pt.life <= 0) s.particles.splice(i, 1);
+          }
+          if (s.explosionTimer <= 0) {
+            s.isExploding = false;
+            s.isDead = true;
+            metricsCallbackRef.current(
+              s.cumulativeAltitudeBase + s.altitude,
+              statsRef.current.totalThrust,
+              false
+            );
+            setGameOver(true);
+            setGameOverReason(s.explosionReason);
+          }
+        } else if (s.launchPhase === 'countdown') {
+          // Handle Pre-Launch Countdown Sequence with 2D Ignition Fire & Smoke
           const prevSec = Math.ceil(s.countdownTimer);
           s.countdownTimer = Math.max(0, s.countdownTimer - dt);
           const nextSec = Math.ceil(s.countdownTimer);
@@ -653,7 +1124,6 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
             setCountdownDisplay(nextSec > 0 ? nextSec : 'PHÓNG!');
           }
 
-          // Engine pre-ignition smoke clouds during final 1.8s
           if (s.countdownTimer < 1.85) {
             s.smokeSpawnAcc += dt;
             if (s.smokeSpawnAcc >= 0.04) {
@@ -675,7 +1145,6 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
             }
           }
 
-          // Update particles during countdown
           for (let i = s.particles.length - 1; i >= 0; i--) {
             const pt = s.particles[i];
             pt.x += pt.vx * dt;
@@ -688,97 +1157,229 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           if (s.countdownTimer <= 0) {
             s.launchPhase = 'flying';
             s.liftoffTimer = 0.01;
-            s.invulnerableTimer = 1.6;
             setCountdownDisplay('PHÓNG!');
             setTimeout(() => setCountdownDisplay(prev => (prev === 'PHÓNG!' ? null : prev)), 750);
           }
         } else {
+          s.flightTime += dt;
           if (s.liftoffTimer > 0 && s.liftoffTimer < 3.0) {
             s.liftoffTimer += dt;
           }
 
-          const accel = stats.maneuverSpeed;
+          // Compute live part performance modifiers
+          const bodyHealth = s.partHealth.body;
+          const engineHealth = s.partHealth.engine;
+          const fuelHealth = s.partHealth.fuel;
+          const wingHealth = stats.readiness.hasWing ? s.partHealth.wing : 60;
+          const cockpitHealth = s.partHealth.cockpit;
+
+          const isOutOfFuel = s.fuel <= 0;
+          const engineStalled = engineHealth <= 15;
+          const canMaintainThrust = !isOutOfFuel && !engineStalled;
+          const thrustFactor = canMaintainThrust ? Math.max(0.25, engineHealth / 100) : 0;
+
+          // Environmental & Boss debuff timers (wind, dust storm, frost chill, vortex pull)
+          if (s.windTimer > 0) {
+            s.windTimer = Math.max(0, s.windTimer - dt);
+            if (s.windTimer <= 0) s.windForce = 0;
+          }
+          if (s.dustStormTimer > 0) s.dustStormTimer = Math.max(0, s.dustStormTimer - dt);
+          if (s.frostDebuffTimer > 0) s.frostDebuffTimer = Math.max(0, s.frostDebuffTimer - dt);
+          if (s.vortexPullTimer > 0) s.vortexPullTimer = Math.max(0, s.vortexPullTimer - dt);
+
+          // Body, cockpit, wing & frost control authority
+          const frostPenalty = s.frostDebuffTimer > 0 ? 0.62 : 1.0;
+          const controlAuthority =
+            (0.45 + 0.55 * (bodyHealth / 100)) *
+            (0.45 + 0.55 * (cockpitHealth / 100)) *
+            (0.5 + 0.5 * (wingHealth / 100)) *
+            frostPenalty;
+
+          const accel = stats.maneuverSpeed * controlAuthority * (canMaintainThrust ? (0.45 + 0.55 * thrustFactor) : 0.28);
           let targetVelX = 0;
           let targetVelY = 0;
 
           if (keys.a || keys.A || keys.ArrowLeft) targetVelX -= accel;
           if (keys.d || keys.D || keys.ArrowRight) targetVelX += accel;
-          if (keys.w || keys.W || keys.ArrowUp) targetVelY -= accel;
-          if (keys.s || keys.S || keys.ArrowDown) targetVelY += accel;
+          if (canMaintainThrust) {
+            if (keys.w || keys.W || keys.ArrowUp) targetVelY -= accel;
+            if (keys.s || keys.S || keys.ArrowDown) targetVelY += accel;
+          }
 
           // Automatic upward liftoff surge right after 3-2-1 PHÓNG!
-          if (s.liftoffTimer > 0 && s.liftoffTimer < 0.85 && targetVelY === 0) {
+          if (canMaintainThrust && s.liftoffTimer > 0 && s.liftoffTimer < 0.85 && targetVelY === 0) {
             targetVelY = -180;
           }
 
-          s.velX += (targetVelX - s.velX) * 12 * dt;
-          s.velY += (targetVelY - s.velY) * 12 * dt;
+          // Wing & Body instability drift + environmental wind push
+          s.wingDriftPhase += dt * (2.2 + ((100 - wingHealth) / 100) * 3.5);
+          const wingDamageRatio = (100 - wingHealth) / 100;
+          const bodyDamageRatio = (100 - bodyHealth) / 100;
+          const cockpitDamageRatio = (100 - cockpitHealth) / 100;
+
+          const driftForceX =
+            wingDamageRatio * 240 * Math.sin(s.wingDriftPhase) +
+            cockpitDamageRatio * 90 * Math.cos(s.wingDriftPhase * 1.4) +
+            s.windForce;
+
+          if (!canMaintainThrust) {
+            s.isFalling = true;
+            s.fallReason = isOutOfFuel
+              ? 'Hết nhiên liệu — động cơ ngừng tạo lực đẩy và tên lửa rơi xuống.'
+              : 'Động cơ bị hư hỏng nghiêm trọng — ngừng hoạt động và rơi xuống.';
+          }
+
+          if (s.isFalling) {
+            s.fallTimer += dt;
+            // Smooth downward pull when fuel is empty or engine stalled
+            targetVelY = Math.min(340, 120 + s.fallTimer * 130);
+            targetVelX += driftForceX * 0.7;
+          } else {
+            targetVelX += driftForceX;
+          }
+
+          const responseRate = Math.max(3.5, 11 * controlAuthority);
+          s.velX += (targetVelX - s.velX) * responseRate * dt;
+          s.velY += (targetVelY - s.velY) * responseRate * dt;
 
           s.shipX += s.velX * dt;
           s.shipY += s.velY * dt;
 
-          const marginX = 65;
-          const minY = s.boss?.active ? 190 : 90;
-          const maxY = Math.max(minY + 40, canvas.height - 85);
-          if (s.shipX < marginX) { s.shipX = marginX; s.velX = 0; }
-          if (s.shipX > canvas.width - marginX) { s.shipX = canvas.width - marginX; s.velX = 0; }
-          if (s.shipY < minY) { s.shipY = minY; s.velY = 0; }
-          if (s.shipY > maxY) { s.shipY = maxY; s.velY = 0; }
+          // Tight screen bounds computed from active (non-exploded) rocket geometry
+          const rocketBounds = getRocketLocalBounds(currentGrid, s.explodedParts);
+          const pad = 16;
+          const minShipX = Math.max(40, pad - rocketBounds.minX);
+          const maxShipX = Math.max(minShipX + 20, canvas.width - pad - rocketBounds.maxX);
+          const minShipY = (s.boss?.active ? 165 : 70) - rocketBounds.minY;
+          const maxShipY = Math.max(minShipY + 40, canvas.height - 64 - rocketBounds.maxY);
 
-          s.tilt = s.velX * 0.00028;
+          if (s.shipX < minShipX) { s.shipX = minShipX; s.velX = 0; }
+          if (s.shipX > maxShipX) { s.shipX = maxShipX; s.velX = 0; }
+          if (s.shipY < minShipY) { s.shipY = minShipY; s.velY = 0; }
 
-          const isBoosting = keys.w || keys.W || keys.ArrowUp;
-          const isBraking = keys.s || keys.S || keys.ArrowDown;
-          const fuelBurn = (isBoosting ? 0.34 : 0.14) * (s.fuel > 0 ? 1 : 0);
-          s.fuel = Math.max(0, s.fuel - fuelBurn * dt);
+          if (s.isFalling && (s.shipY >= maxShipY + 20 || s.fallTimer >= 2.6)) {
+            s.shipY = Math.min(maxShipY + 20, s.shipY);
+            triggerRocketExplosion(s.fallReason || 'Tên lửa mất khả năng duy trì chuyến bay và rơi xuống.');
+          } else if (s.shipY > maxShipY) {
+            s.shipY = maxShipY;
+            s.velY = 0;
+          }
 
-          // Spawn 2D exhaust smoke & sparks during liftoff & flight
-          s.smokeSpawnAcc += dt;
-          const smokeInterval = s.liftoffTimer < 2.2 ? 0.035 : 0.065;
-          if (s.smokeSpawnAcc >= smokeInterval) {
-            s.smokeSpawnAcc = 0;
-            spawnSmoke(s.shipX, s.shipY + 52, isBoosting ? 90 : 55, isBoosting ? 240 : 170, s.liftoffTimer < 1.8 ? 14 : 9);
-            if (isBoosting || s.liftoffTimer < 1.8) {
-              s.particles.push({
-                x: s.shipX + (Math.random() - 0.5) * 10,
-                y: s.shipY + 48,
-                vx: (Math.random() - 0.5) * 70,
-                vy: 180 + Math.random() * 140,
-                life: 0.25,
-                maxLife: 0.25,
-                color: Math.random() < 0.5 ? '#fb923c' : '#fef08a',
-                size: 2.5 + Math.random() * 2.5
-              });
+          const wobbleTilt =
+            (bodyDamageRatio * 0.14 + wingDamageRatio * 0.18) *
+            Math.sin(s.wingDriftPhase * 1.9);
+          s.tilt = s.velX * 0.00028 + wobbleTilt;
+
+          // Real-Time Fuel Consumption + Leak from Damaged Fuel Tank
+          const isBoosting = canMaintainThrust && (keys.w || keys.W || keys.ArrowUp);
+          const isBraking = canMaintainThrust && (keys.s || keys.S || keys.ArrowDown);
+          if (s.fuel > 0) {
+            const baseBurn = canMaintainThrust ? (isBoosting ? 0.38 : 0.16) : 0;
+            const fuelDamageRatio = (100 - fuelHealth) / 100;
+            const leakDrain = fuelDamageRatio * 1.4;
+            s.fuel = Math.max(0, s.fuel - (baseBurn + leakDrain) * dt);
+          }
+
+          // Visual Fuel Leak Particles when fuel tank is damaged & fuel remains
+          if (fuelHealth < 95 && s.fuel > 0) {
+            s.leakSpawnAcc += dt;
+            const leakInterval = Math.max(0.035, 0.16 - ((100 - fuelHealth) / 100) * 0.12);
+            if (s.leakSpawnAcc >= leakInterval) {
+              s.leakSpawnAcc = 0;
+              const fuelBlocks = Object.entries(currentGrid).filter(
+                ([, p]) => p && p.category === 'fuel'
+              );
+              if (fuelBlocks.length > 0) {
+                const [fKey] = fuelBlocks[Math.floor(Math.random() * fuelBlocks.length)];
+                const [rStr, cStr] = fKey.split('-');
+                const lx = (parseInt(cStr, 10) - 4) * 24;
+                const ly = (parseInt(rStr, 10) - 5) * 24;
+                const cosT = Math.cos(s.tilt);
+                const sinT = Math.sin(s.tilt);
+                const fx = s.shipX + lx * cosT - ly * sinT;
+                const fy = s.shipY + lx * sinT + ly * cosT;
+                const side = Math.random() < 0.5 ? -1 : 1;
+                s.particles.push({
+                  x: fx + side * 8,
+                  y: fy,
+                  vx: side * (35 + Math.random() * 55),
+                  vy: 95 + Math.random() * 90,
+                  life: 0.42,
+                  maxLife: 0.42,
+                  color: Math.random() < 0.5 ? '#22d3ee' : '#38bdf8',
+                  size: 2.2 + Math.random() * 2.2
+                });
+              }
+            }
+          }
+
+          // Spawn 2D exhaust smoke & sparks only while engine has thrust
+          if (canMaintainThrust) {
+            s.smokeSpawnAcc += dt;
+            const smokeInterval = s.liftoffTimer < 2.2 ? 0.035 : 0.065;
+            if (s.smokeSpawnAcc >= smokeInterval) {
+              s.smokeSpawnAcc = 0;
+              const damagedSmoke = engineHealth < 60 ? '#475569' : undefined;
+              spawnSmoke(
+                s.shipX,
+                s.shipY + 52,
+                isBoosting ? 90 : 55,
+                isBoosting ? 240 : 170,
+                s.liftoffTimer < 1.8 ? 14 : 9,
+                damagedSmoke
+              );
+              if (isBoosting || s.liftoffTimer < 1.8) {
+                s.particles.push({
+                  x: s.shipX + (Math.random() - 0.5) * 10,
+                  y: s.shipY + 48,
+                  vx: (Math.random() - 0.5) * 70,
+                  vy: 180 + Math.random() * 140,
+                  life: 0.25,
+                  maxLife: 0.25,
+                  color: Math.random() < 0.5 ? '#fb923c' : '#fef08a',
+                  size: 2.5 + Math.random() * 2.5
+                });
+              }
             }
           }
 
           const twrBonus = Math.min(850, Math.max(120, stats.twr * 130));
           const forwardBoost = isBoosting ? 520 : isBraking ? -260 : 0;
-          const climbRate = s.boss?.active
+          const rawClimbRate = s.boss?.active
             ? 560
             : Math.max(680, 920 + twrBonus + forwardBoost);
+          const climbRate = canMaintainThrust
+            ? Math.round(rawClimbRate * thrustFactor)
+            : Math.round(-220 - s.fallTimer * 140);
+
           if (!s.boss?.active) {
-            s.altitude = Math.min(goal, s.altitude + climbRate * dt);
+            s.altitude = Math.max(0, Math.min(goal, s.altitude + climbRate * dt));
           }
-          s.speed = Math.round(climbRate + Math.hypot(s.velX, s.velY));
+          s.speed = canMaintainThrust
+            ? Math.max(0, Math.round(climbRate + Math.hypot(s.velX, s.velY)))
+            : Math.round(Math.hypot(s.velX, s.velY));
           if (s.speed > s.maxSpeed) {
             s.maxSpeed = s.speed;
           }
 
-          if (s.fuel <= 0 && !s.isDead && !s.levelWon) {
-            s.isDead = true;
-            metricsCallbackRef.current(
-              s.cumulativeAltitudeBase + s.altitude,
-              statsRef.current.totalThrust,
-              false
-            );
-            setGameOver(true);
-            setGameOverReason('Nhiên liệu tên lửa đã cạn kiệt! Hãy lắp thêm bình nhiên liệu trong xưởng.');
-          }
+          // Sync critical warning banner state
+          const nextWarning = isOutOfFuel
+            ? 'HẾT NHIÊN LIỆU! Động cơ đã ngừng hoạt động!'
+            : engineStalled
+            ? 'ĐỘNG CƠ NGỪNG HOẠT ĐỘNG! Tên lửa đang rơi!'
+            : s.frostDebuffTimer > 0
+            ? 'Sóng băng Uranus: Giảm khả năng điều khiển tên lửa!'
+            : fuelHealth < 60
+            ? 'Cảnh báo: Bình nhiên liệu bị rò rỉ!'
+            : null;
+          setFlightWarningBanner(prev => (prev === nextWarning ? prev : nextWarning));
+
+        // Precompute active world blocks for exact collision checks (excluding exploded parts)
+        const worldBlocks = getRocketWorldBlocks(s.shipX, s.shipY, s.tilt, currentGrid, s.explodedParts);
 
         // Trigger Boss Encounter when reaching the Boss icon at the top of the map bar
         if (!s.boss && s.altitude >= goal) {
-          const cfg = getBossConfig(level);
+          const cfg = getBossConfig(planetIdRef.current);
           s.boss = {
             active: true,
             archetype: cfg.archetype,
@@ -786,49 +1387,58 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
             skillLabel: cfg.skillLabel,
             x: canvas.width / 2,
             y: -120,
-            targetY: 135,
-            vx: 150 + level * 20,
+            targetY: 132,
+            vx: cfg.speed,
             hp: cfg.maxHp,
             maxHp: cfg.maxHp,
             radius: cfg.radius,
             phaseTimer: 0,
-            attackCooldown: 1.8,
+            attackCooldown: 1.5,
+            restTimer: 0,
+            attackBurstCount: 0,
             laserState: 'idle',
             laserX: canvas.width / 2,
             laserTimer: 0,
             dashState: 'idle',
             dashTimer: 0,
             dashDirX: 0,
+            shieldActive: false,
+            shieldTimer: 0,
+            shieldCooldown: 3.5,
             spiralAngle: 0,
             hitFlash: 0,
             defeated: false,
             defeatTimer: 0
           };
-          s.bombSpawnTimer = 0.8;
+          s.bombSpawnTimer = 0.7;
           setBossHud({
             active: true,
             name: cfg.name,
             skillLabel: cfg.skillLabel,
             hp: cfg.maxHp,
             maxHp: cfg.maxHp,
-            archetype: cfg.archetype
+            archetype: cfg.archetype,
+            shieldActive: false
           });
         }
 
-        // Spawn Meteors (fewer during Boss unless Mothership storm)
-        const meteorRate = s.boss?.active ? 0.008 : (0.028 + level * 0.004);
+        // Spawn Meteors (environment-appropriate frequency)
+        const meteorRate = s.boss?.active ? 0.008 : (0.028 + level * 0.0035);
         if (Math.random() < meteorRate * (dt * 60)) {
           const mRadius = 17 + Math.random() * 14;
           const spawnX = Math.random() * Math.max(100, canvas.width - 140) + 70;
-          s.meteors.push(
-            createMeteor(
-              spawnX,
-              -50,
-              (Math.random() - 0.5) * (65 + level * 14),
-              290 + level * 42 + Math.random() * 130,
-              mRadius
-            )
+          const meteor = createMeteor(
+            spawnX,
+            -50,
+            (Math.random() - 0.5) * (65 + level * 12),
+            285 + level * 35 + Math.random() * 120,
+            mRadius
           );
+          if (planetIdRef.current === 'mercury') meteor.isMagma = true;
+          if (planetIdRef.current === 'uranus' || planetIdRef.current === 'neptune') {
+            meteor.isMagma = false;
+          }
+          s.meteors.push(meteor);
         }
 
         // Spawn Gold Coins
@@ -844,7 +1454,41 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           });
         }
 
-        // Boss Logic & Bomb Pickups
+        // Update Mercury Heat Zones on flight lane
+        for (let hi = s.heatZones.length - 1; hi >= 0; hi--) {
+          const hz = s.heatZones[hi];
+          if (hz.warningTimer > 0) {
+            hz.warningTimer -= dt;
+          } else {
+            hz.activeTimer -= dt;
+            const heatHit = findExactRocketBlockHit(
+              s.shipX,
+              s.shipY,
+              s.tilt,
+              currentGrid,
+              rocketBounds,
+              hz.x,
+              hz.y,
+              hz.radius * 0.85,
+              s.explodedParts
+            );
+            if (heatHit) {
+              applyPartImpact(
+                heatHit.part.category,
+                20,
+                heatHit.contactX,
+                heatHit.contactY,
+                heatHit.key,
+                0.42
+              );
+            }
+            if (hz.activeTimer <= 0) {
+              s.heatZones.splice(hi, 1);
+            }
+          }
+        }
+
+        // Boss Logic & 8 Planet-Unique Boss Skills (Attack + Rest Cycles)
         const boss = s.boss;
         if (boss && boss.active) {
           boss.phaseTimer += dt;
@@ -863,12 +1507,17 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
             }
             if (boss.defeatTimer <= 0) {
               s.levelWon = true;
+              const defeatedId = planetIdRef.current;
+              const nextPlanetId = getNextPlanetId(defeatedId);
               setTrophies(t => t + 1);
               metricsCallbackRef.current(
                 s.cumulativeAltitudeBase + s.altitude,
                 statsRef.current.totalThrust,
                 true
               );
+              completePlanetCallbackRef.current(defeatedId);
+              setUnlockedNextPlanetName(nextPlanetId ? getPlanetById(nextPlanetId).name : null);
+              setFinalStageCleared(!nextPlanetId);
               setChestModalOpen(true);
             }
           } else {
@@ -893,7 +1542,7 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
             // Spawn Bomb Pickups so player can throw bombs at the Boss
             s.bombSpawnTimer -= dt;
             if (s.bombSpawnTimer <= 0 && s.bombPickups.length < 2) {
-              s.bombSpawnTimer = 2.0 + Math.random() * 0.9;
+              s.bombSpawnTimer = 1.9 + Math.random() * 0.9;
               s.bombPickups.push({
                 x: 80 + Math.random() * Math.max(120, canvas.width - 160),
                 y: -30,
@@ -904,265 +1553,362 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
               });
             }
 
-            // Boss Archetype-Specific Skills
-            boss.attackCooldown -= dt;
-            if (boss.archetype === 'ufo_scout') {
-              // Skill: Triple Plasma Spread
-              if (boss.attackCooldown <= 0) {
-                boss.attackCooldown = Math.max(1.1, 1.85 - level * 0.08);
-                const dx = s.shipX - boss.x;
-                const dy = s.shipY - boss.y;
-                const baseAngle = Math.atan2(dy, dx);
-                [-0.28, 0, 0.28].forEach(offset => {
-                  const ang = baseAngle + offset;
-                  const spd = 290 + level * 20;
-                  s.bossProjectiles.push({
-                    x: boss.x,
-                    y: boss.y + 24,
-                    vx: Math.cos(ang) * spd,
-                    vy: Math.sin(ang) * spd,
-                    radius: 8,
-                    color: '#34d399'
-                  });
-                });
-              }
-            } else if (boss.archetype === 'ufo_mothership') {
-              // Skill: Telegraphed Vertical Laser Beam + Meteor Barrage
-              if (boss.laserState === 'idle' && boss.attackCooldown <= 0) {
-                boss.laserState = 'warning';
-                boss.laserX = boss.x;
-                boss.laserTimer = 1.05;
-                // Summon 2 fast meteors on the sides
-                s.meteors.push(createMeteor(Math.max(70, boss.x - 180), -40, 0, 360, 22));
-                s.meteors.push(createMeteor(Math.min(canvas.width - 70, boss.x + 180), -40, 0, 360, 22));
-              } else if (boss.laserState === 'warning') {
-                boss.laserTimer -= dt;
-                boss.laserX += (s.shipX - boss.laserX) * 2.2 * dt;
-                if (boss.laserTimer <= 0) {
-                  boss.laserState = 'firing';
-                  boss.laserTimer = 0.85;
+            // Shield cycle for Earth Boss (Vệ thần hành tinh)
+            if (boss.archetype === 'earth') {
+              if (boss.shieldActive) {
+                boss.shieldTimer -= dt;
+                if (boss.shieldTimer <= 0) {
+                  boss.shieldActive = false;
+                  boss.shieldCooldown = 2.2;
                 }
-              } else if (boss.laserState === 'firing') {
-                boss.laserTimer -= dt;
-                if (Math.abs(s.shipX - boss.laserX) < 34) {
-                  damageShip('Trúng tia laser hủy diệt của Mẫu Hạm UFO!');
-                }
-                if (boss.laserTimer <= 0) {
-                  boss.laserState = 'idle';
-                  boss.attackCooldown = 2.1;
+              } else {
+                boss.shieldCooldown -= dt;
+                if (boss.shieldCooldown <= 0) {
+                  boss.shieldActive = true;
+                  boss.shieldTimer = 3.6;
                 }
               }
-            } else if (boss.archetype === 'void_overlord') {
-              // Skill: Spiral Energy Volley + Dash Strike
-              if (boss.dashState === 'idle') {
+            }
+
+            // Rest timer pause between attack waves
+            if (boss.restTimer > 0) {
+              boss.restTimer = Math.max(0, boss.restTimer - dt);
+            } else {
+              boss.attackCooldown -= dt;
+
+              if (boss.archetype === 'mercury') {
+                // 1. Sao Thủy: Quái vật dung nham — Fast 4-way Heat Orbs & Bigger Heat Zones
                 if (boss.attackCooldown <= 0) {
-                  boss.spiralAngle += 0.55;
-                  const count = 6;
-                  for (let k = 0; k < count; k++) {
-                    const ang = boss.spiralAngle + (k * Math.PI * 2) / count;
-                    const spd = 230 + level * 15;
+                  boss.attackBurstCount += 1;
+                  const aimAng = Math.atan2(s.shipY - boss.y, s.shipX - boss.x);
+                  [-0.3, -0.1, 0.1, 0.3].forEach(off => {
+                    s.bossProjectiles.push({
+                      x: boss.x,
+                      y: boss.y + 24,
+                      vx: Math.cos(aimAng + off) * 335,
+                      vy: Math.sin(aimAng + off) * 335,
+                      radius: 8.5,
+                      color: '#fb923c'
+                    });
+                  });
+                  if (boss.attackBurstCount % 2 === 0 && s.heatZones.length < 3) {
+                    s.heatZones.push({
+                      x: Math.max(90, Math.min(canvas.width - 90, s.shipX + (Math.random() - 0.5) * 100)),
+                      y: Math.max(240, Math.min(canvas.height - 130, s.shipY + (Math.random() - 0.5) * 50)),
+                      radius: 62,
+                      warningTimer: 0.75,
+                      activeTimer: 2.8
+                    });
+                  }
+                  if (boss.attackBurstCount >= 4) {
+                    boss.attackBurstCount = 0;
+                    boss.restTimer = 1.05;
+                    boss.attackCooldown = 0.55;
+                  } else {
+                    boss.attackCooldown = 1.05;
+                  }
+                }
+              } else if (boss.archetype === 'venus') {
+                // 2. Sao Kim: Rồng bão Venus — Fierce Wind Gusts + 4 Fast Toxic Clouds
+                if (boss.attackCooldown <= 0) {
+                  boss.attackBurstCount += 1;
+                  const dir = boss.attackBurstCount % 2 === 0 ? 1 : -1;
+                  s.windForce = dir * 275;
+                  s.windTimer = 2.5;
+
+                  [-1.5, -0.5, 0.5, 1.5].forEach(k => {
+                    s.bossProjectiles.push({
+                      x: boss.x + k * 46,
+                      y: boss.y + 24,
+                      vx: k * 56 + dir * 45,
+                      vy: 325,
+                      radius: 14,
+                      color: '#a3e635',
+                      waveAmp: 72,
+                      wavePhase: k * 1.3,
+                      age: 0,
+                      kind: 'toxic_cloud'
+                    });
+                  });
+                  if (boss.attackBurstCount >= 4) {
+                    boss.attackBurstCount = 0;
+                    boss.restTimer = 0.85;
+                    boss.attackCooldown = 0.45;
+                  } else {
+                    boss.attackCooldown = 0.85;
+                  }
+                }
+              } else if (boss.archetype === 'earth') {
+                // 3. Trái Đất: Vệ thần hành tinh — Reinforced Energy Shield + 5-way Bolts + Dual Meteor Summon
+                if (boss.attackCooldown <= 0) {
+                  boss.attackBurstCount += 1;
+                  const aimAng = Math.atan2(s.shipY - boss.y, s.shipX - boss.x);
+                  [-0.36, -0.18, 0, 0.18, 0.36].forEach(off => {
+                    s.bossProjectiles.push({
+                      x: boss.x,
+                      y: boss.y + 20,
+                      vx: Math.cos(aimAng + off) * 395,
+                      vy: Math.sin(aimAng + off) * 395,
+                      radius: 8,
+                      color: '#38bdf8'
+                    });
+                  });
+                  s.meteors.push(
+                    createMeteor(
+                      Math.max(80, Math.min(canvas.width - 80, s.shipX + (Math.random() - 0.5) * 85)),
+                      -40,
+                      (Math.random() - 0.5) * 65,
+                      425,
+                      22
+                    )
+                  );
+                  s.meteors.push(
+                    createMeteor(
+                      Math.max(80, Math.min(canvas.width - 80, s.shipX + (Math.random() < 0.5 ? -125 : 125))),
+                      -70,
+                      (Math.random() - 0.5) * 85,
+                      410,
+                      20
+                    )
+                  );
+                  if (boss.attackBurstCount >= 4) {
+                    boss.attackBurstCount = 0;
+                    boss.restTimer = 0.9;
+                    boss.attackCooldown = 0.5;
+                  } else {
+                    boss.attackCooldown = 0.88;
+                  }
+                }
+              } else if (boss.archetype === 'mars') {
+                // 4. Sao Hỏa: Người máy sao Hỏa — Fast Tracking Energy Beam + 7-way Volley + Dust Storm
+                if (boss.laserState === 'idle' && boss.attackCooldown <= 0) {
+                  boss.attackBurstCount += 1;
+                  if (boss.attackBurstCount % 2 === 1) {
+                    boss.laserState = 'warning';
+                    boss.laserX = boss.x;
+                    boss.laserTimer = 0.72;
+                  } else {
+                    s.dustStormTimer = 2.6;
+                    s.windForce = (Math.random() < 0.5 ? -1 : 1) * 185;
+                    s.windTimer = 2.4;
+                    for (let k = -3; k <= 3; k++) {
+                      s.bossProjectiles.push({
+                        x: boss.x + k * 24,
+                        y: boss.y + 24,
+                        vx: k * 58,
+                        vy: 365,
+                        radius: 8.5,
+                        color: '#f87171'
+                      });
+                    }
+                    boss.attackCooldown = 0.9;
+                    if (boss.attackBurstCount >= 4) {
+                      boss.attackBurstCount = 0;
+                      boss.restTimer = 1.0;
+                    }
+                  }
+                } else if (boss.laserState === 'warning') {
+                  boss.laserTimer -= dt;
+                  boss.laserX += (s.shipX - boss.laserX) * 3.0 * dt;
+                  if (boss.laserTimer <= 0) {
+                    boss.laserState = 'firing';
+                    boss.laserTimer = 0.95;
+                  }
+                } else if (boss.laserState === 'firing') {
+                  boss.laserTimer -= dt;
+                  const laserHitBlock = worldBlocks.find(
+                    b => Math.abs(b.bx - boss.laserX) < 27 && b.by > boss.y
+                  );
+                  if (laserHitBlock) {
+                    applyPartImpact(
+                      laserHitBlock.part.category,
+                      22,
+                      laserHitBlock.bx,
+                      laserHitBlock.by,
+                      laserHitBlock.key,
+                      0.35
+                    );
+                  }
+                  if (boss.laserTimer <= 0) {
+                    boss.laserState = 'idle';
+                    boss.attackCooldown = 0.95;
+                  }
+                }
+              } else if (boss.archetype === 'jupiter') {
+                // 5. Sao Mộc: Vua bão Jupiter — Strong Cyclone Vortex Pull + 8-way Spiral Jets
+                if (s.vortexPullTimer > 0) {
+                  const pullDx = boss.x - s.shipX;
+                  const pullDy = boss.y - s.shipY;
+                  const pullDist = Math.max(85, Math.hypot(pullDx, pullDy));
+                  s.shipX += (pullDx / pullDist) * 155 * dt;
+                  s.shipY += (pullDy / pullDist) * 95 * dt;
+                }
+
+                if (boss.attackCooldown <= 0) {
+                  boss.attackBurstCount += 1;
+                  boss.spiralAngle += 0.58;
+                  if (boss.attackBurstCount >= 2) {
+                    s.vortexPullTimer = 2.5;
+                  }
+                  for (let k = 0; k < 8; k++) {
+                    const ang = boss.spiralAngle + (k * Math.PI * 2) / 8;
                     s.bossProjectiles.push({
                       x: boss.x,
                       y: boss.y,
-                      vx: Math.cos(ang) * spd,
-                      vy: Math.sin(ang) * spd,
-                      radius: 8,
-                      color: '#c084fc'
+                      vx: Math.cos(ang) * 310,
+                      vy: Math.sin(ang) * 310,
+                      radius: 8.5,
+                      color: k % 2 === 0 ? '#fb923c' : '#fef08a'
                     });
                   }
-                  if (Math.floor(boss.phaseTimer) % 6 === 5) {
-                    boss.dashState = 'telegraph';
-                    boss.dashTimer = 0.9;
+                  if (boss.attackBurstCount >= 5) {
+                    boss.attackBurstCount = 0;
+                    boss.restTimer = 0.95;
+                    boss.attackCooldown = 0.5;
+                  } else {
+                    boss.attackCooldown = 0.72;
                   }
-                  boss.attackCooldown = 0.75;
                 }
-              } else if (boss.dashState === 'telegraph') {
-                boss.dashTimer -= dt;
-                if (boss.dashTimer <= 0) {
-                  boss.dashState = 'dashing';
-                  boss.dashTimer = 0.65;
-                }
-              } else if (boss.dashState === 'dashing') {
-                boss.dashTimer -= dt;
-                boss.y += 580 * dt;
-                if (Math.hypot(s.shipX - boss.x, s.shipY - boss.y) < boss.radius + 32) {
-                  damageShip('Bị Chiến Hạm Hư Không lao trúng!');
-                }
-                if (boss.dashTimer <= 0 || boss.y > canvas.height - 180) {
-                  boss.dashState = 'returning';
-                }
-              } else if (boss.dashState === 'returning') {
-                boss.y -= 380 * dt;
-                if (boss.y <= boss.targetY) {
-                  boss.y = boss.targetY;
-                  boss.dashState = 'idle';
-                  boss.attackCooldown = 1.2;
-                }
-              }
-            } else if (boss.archetype === 'solar_titan') {
-              // Skill: 8-way Solar Fireball Burst + Twin Aimed Heat Bolts
-              if (boss.attackCooldown <= 0) {
-                boss.attackCooldown = Math.max(1.15, 1.8 - level * 0.05);
-                boss.spiralAngle += 0.35;
-                for (let k = 0; k < 8; k++) {
-                  const ang = boss.spiralAngle + (k * Math.PI * 2) / 8;
-                  const spd = 240 + level * 14;
-                  s.bossProjectiles.push({
-                    x: boss.x,
-                    y: boss.y,
-                    vx: Math.cos(ang) * spd,
-                    vy: Math.sin(ang) * spd,
-                    radius: 8.5,
-                    color: '#fb923c'
-                  });
-                }
-                const aimAng = Math.atan2(s.shipY - boss.y, s.shipX - boss.x);
-                [-0.14, 0.14].forEach(offset => {
-                  const spd = 340 + level * 16;
-                  s.bossProjectiles.push({
-                    x: boss.x,
-                    y: boss.y + 20,
-                    vx: Math.cos(aimAng + offset) * spd,
-                    vy: Math.sin(aimAng + offset) * spd,
-                    radius: 7,
-                    color: '#fef08a'
-                  });
-                });
-              }
-            } else if (boss.archetype === 'cryo_leviathan') {
-              // Skill: Aimed 3-Shard Ice Bursts + Sweeping Frost Hail
-              if (boss.attackCooldown <= 0) {
-                boss.attackCooldown = Math.max(0.95, 1.45 - level * 0.04);
-                const aimAng = Math.atan2(s.shipY - boss.y, s.shipX - boss.x);
-                [-0.22, 0, 0.22].forEach(offset => {
-                  const spd = 350 + level * 18;
-                  s.bossProjectiles.push({
-                    x: boss.x,
-                    y: boss.y + 24,
-                    vx: Math.cos(aimAng + offset) * spd,
-                    vy: Math.sin(aimAng + offset) * spd,
-                    radius: 7.5,
-                    color: '#38bdf8'
-                  });
-                });
-                // Alternating sweeping frost hail
-                const hailCount = 4;
-                for (let h = 0; h < hailCount; h++) {
-                  const hx = boss.x - 150 + h * 100;
-                  s.bossProjectiles.push({
-                    x: Math.max(50, Math.min(canvas.width - 50, hx)),
-                    y: boss.y + 16,
-                    vx: Math.sin(boss.phaseTimer * 2 + h) * 65,
-                    vy: 260 + level * 14,
-                    radius: 6.5,
-                    color: '#bae6fd'
-                  });
-                }
-              }
-            } else if (boss.archetype === 'mecha_kraken') {
-              // Skill: Waving Tentacle Magnetic Orbs
-              if (boss.attackCooldown <= 0) {
-                boss.attackCooldown = Math.max(1.0, 1.55 - level * 0.04);
-                const tentacleOffsets = [-46, -18, 18, 46];
-                tentacleOffsets.forEach((ox, idx) => {
-                  s.bossProjectiles.push({
-                    x: boss.x + ox,
-                    y: boss.y + 38,
-                    vx: ox * 1.4,
-                    vy: 255 + level * 14,
-                    radius: 8,
-                    color: idx % 2 === 0 ? '#f43f5e' : '#f59e0b',
-                    waveAmp: 95,
-                    wavePhase: idx * 1.4,
-                    age: 0
-                  });
-                });
-              }
-            } else if (boss.archetype === 'astro_phoenix') {
-              // Skill: V-Formation Fire Waves + Fast Diagonal Swoop Strike
-              if (boss.dashState === 'idle') {
+              } else if (boss.archetype === 'saturn') {
+                // 6. Sao Thổ: Hộ vệ vành đai — 10-Stone Rings + 3-Meteor Rain
                 if (boss.attackCooldown <= 0) {
-                  boss.attackCooldown = 1.25;
-                  // V-formation 5 fireballs
-                  for (let v = -2; v <= 2; v++) {
+                  boss.attackBurstCount += 1;
+                  for (let k = 0; k < 10; k++) {
+                    const ang = boss.phaseTimer + (k * Math.PI * 2) / 10;
                     s.bossProjectiles.push({
-                      x: boss.x + v * 26,
-                      y: boss.y + Math.abs(v) * 14 + 16,
-                      vx: v * 58,
-                      vy: 315 + level * 15,
-                      radius: 8,
-                      color: v === 0 ? '#fef08a' : '#ef4444'
+                      x: boss.x + Math.cos(ang) * 48,
+                      y: boss.y + Math.sin(ang) * 20,
+                      vx: Math.cos(ang) * 265,
+                      vy: Math.max(150, Math.sin(ang) * 210 + 215),
+                      radius: 9.5,
+                      color: '#fde68a',
+                      kind: 'stone'
                     });
                   }
-                  if (Math.floor(boss.phaseTimer) % 5 === 4) {
-                    boss.dashState = 'telegraph';
-                    boss.dashTimer = 0.75;
-                    boss.dashDirX = Math.max(-280, Math.min(280, (s.shipX - boss.x) * 1.1));
+                  if (boss.attackBurstCount % 2 === 0) {
+                    for (let r = 0; r < 3; r++) {
+                      s.meteors.push(
+                        createMeteor(
+                          70 + Math.random() * Math.max(120, canvas.width - 140),
+                          -40 - r * 35,
+                          (Math.random() - 0.5) * 60,
+                          420,
+                          22
+                        )
+                      );
+                    }
+                  }
+                  if (boss.attackBurstCount >= 4) {
+                    boss.attackBurstCount = 0;
+                    boss.restTimer = 1.0;
+                    boss.attackCooldown = 0.5;
+                  } else {
+                    boss.attackCooldown = 0.92;
                   }
                 }
-              } else if (boss.dashState === 'telegraph') {
-                boss.dashTimer -= dt;
-                if (boss.dashTimer <= 0) {
-                  boss.dashState = 'dashing';
-                  boss.dashTimer = 0.62;
+              } else if (boss.archetype === 'uranus') {
+                // 7. Sao Thiên Vương: Băng thần Uranus — 5-way Frost Waves + Control Chill + Ice Meteors
+                if (boss.attackCooldown <= 0) {
+                  boss.attackBurstCount += 1;
+                  const aimAng = Math.atan2(s.shipY - boss.y, s.shipX - boss.x);
+                  [-0.42, -0.21, 0, 0.21, 0.42].forEach(off => {
+                    s.bossProjectiles.push({
+                      x: boss.x,
+                      y: boss.y + 20,
+                      vx: Math.cos(aimAng + off) * 385,
+                      vy: Math.sin(aimAng + off) * 385,
+                      radius: 9.5,
+                      color: '#67e8f9',
+                      kind: 'frost_wave'
+                    });
+                  });
+                  if (boss.attackBurstCount % 2 === 0) {
+                    const iceMeteor = createMeteor(
+                      Math.max(80, Math.min(canvas.width - 80, s.shipX + (Math.random() - 0.5) * 110)),
+                      -40,
+                      (Math.random() - 0.5) * 55,
+                      420,
+                      21
+                    );
+                    iceMeteor.isMagma = false;
+                    s.meteors.push(iceMeteor);
+                  }
+                  if (boss.attackBurstCount >= 4) {
+                    boss.attackBurstCount = 0;
+                    boss.restTimer = 0.95;
+                    boss.attackCooldown = 0.5;
+                  } else {
+                    boss.attackCooldown = 0.85;
+                  }
                 }
-              } else if (boss.dashState === 'dashing') {
-                boss.dashTimer -= dt;
-                boss.x += boss.dashDirX * dt;
-                boss.y += 590 * dt;
-                if (Math.hypot(s.shipX - boss.x, s.shipY - boss.y) < boss.radius + 30) {
-                  damageShip('Bị Phượng Hoàng Vũ Trụ lao xoáy trúng!');
-                }
-                if (boss.dashTimer <= 0 || boss.y > canvas.height - 190) {
-                  boss.dashState = 'returning';
-                }
-              } else if (boss.dashState === 'returning') {
-                boss.y -= 420 * dt;
-                if (boss.y <= boss.targetY) {
-                  boss.y = boss.targetY;
-                  boss.dashState = 'idle';
-                  boss.attackCooldown = 1.1;
-                }
-              }
-            } else if (boss.archetype === 'singularity_core') {
-              // Skill: Subtle Gravitational Pull + Dual Counter-Rotating Spiral Streams
-              const pullDx = boss.x - s.shipX;
-              const pullDy = boss.y - s.shipY;
-              const pullDist = Math.max(80, Math.hypot(pullDx, pullDy));
-              const pullStrength = 85;
-              s.shipX += (pullDx / pullDist) * pullStrength * dt;
-              s.shipY += (pullDy / pullDist) * (pullStrength * 0.65) * dt;
+              } else {
+                // 8. Sao Hải Vương (Final Boss): Chúa tể đại dương không gian — Super Storm Wind + Fast Beam + 7 Ice Shards
+                if (boss.laserState === 'idle' && boss.attackCooldown <= 0) {
+                  boss.attackBurstCount += 1;
+                  s.windForce = (boss.attackBurstCount % 2 === 0 ? 1 : -1) * 210;
+                  s.windTimer = 2.2;
 
-              if (boss.attackCooldown <= 0) {
-                boss.attackCooldown = Math.max(0.45, 0.72 - level * 0.02);
-                boss.spiralAngle += 0.42;
-                for (let k = 0; k < 3; k++) {
-                  const angA = boss.spiralAngle + (k * Math.PI * 2) / 3;
-                  const angB = -boss.spiralAngle + (k * Math.PI * 2) / 3;
-                  const spd = 235 + level * 12;
-                  s.bossProjectiles.push({
-                    x: boss.x,
-                    y: boss.y,
-                    vx: Math.cos(angA) * spd,
-                    vy: Math.sin(angA) * spd,
-                    radius: 7.5,
-                    color: '#a855f7'
-                  });
-                  s.bossProjectiles.push({
-                    x: boss.x,
-                    y: boss.y,
-                    vx: Math.cos(angB) * spd,
-                    vy: Math.sin(angB) * spd,
-                    radius: 7,
-                    color: '#22d3ee'
-                  });
+                  if (boss.attackBurstCount === 3) {
+                    boss.laserState = 'warning';
+                    boss.laserX = boss.x;
+                    boss.laserTimer = 0.68;
+                  } else {
+                    boss.spiralAngle += 0.48;
+                    for (let k = -3; k <= 3; k++) {
+                      const aim = Math.atan2(s.shipY - boss.y, s.shipX - boss.x) + k * 0.16;
+                      s.bossProjectiles.push({
+                        x: boss.x,
+                        y: boss.y + 22,
+                        vx: Math.cos(aim) * 400,
+                        vy: Math.sin(aim) * 400,
+                        radius: 8.5,
+                        color: k % 2 === 0 ? '#60a5fa' : '#a5f3fc',
+                        kind: 'ice_shard'
+                      });
+                    }
+                    if (boss.attackBurstCount >= 5) {
+                      boss.attackBurstCount = 0;
+                      boss.restTimer = 0.9;
+                      boss.attackCooldown = 0.45;
+                    } else {
+                      boss.attackCooldown = 0.75;
+                    }
+                  }
+                } else if (boss.laserState === 'warning') {
+                  boss.laserTimer -= dt;
+                  boss.laserX += (s.shipX - boss.laserX) * 3.2 * dt;
+                  if (boss.laserTimer <= 0) {
+                    boss.laserState = 'firing';
+                    boss.laserTimer = 0.95;
+                  }
+                } else if (boss.laserState === 'firing') {
+                  boss.laserTimer -= dt;
+                  const laserHitBlock = worldBlocks.find(
+                    b => Math.abs(b.bx - boss.laserX) < 28 && b.by > boss.y
+                  );
+                  if (laserHitBlock) {
+                    applyPartImpact(
+                      laserHitBlock.part.category,
+                      24,
+                      laserHitBlock.bx,
+                      laserHitBlock.by,
+                      laserHitBlock.key,
+                      0.34
+                    );
+                  }
+                  if (boss.laserTimer <= 0) {
+                    boss.laserState = 'idle';
+                    boss.attackBurstCount = 0;
+                    boss.restTimer = 0.9;
+                    boss.attackCooldown = 0.5;
+                  }
                 }
               }
             }
           }
         }
 
-        // Update Bomb Pickups & Launch Bomb when collected
+        // Update Bomb Pickups & Launch Bomb when collected (using exact rocket block hitboxes)
         for (let i = s.bombPickups.length - 1; i >= 0; i--) {
           const b = s.bombPickups[i];
           b.x += b.vx * dt;
@@ -1170,12 +1916,22 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           b.pulse += dt * 6;
           if (b.x < 50 || b.x > canvas.width - 50) b.vx *= -1;
 
-          if (Math.hypot(b.x - s.shipX, b.y - s.shipY) < b.radius + 36) {
+          const pickupHit = findExactRocketBlockHit(
+            s.shipX,
+            s.shipY,
+            s.tilt,
+            currentGrid,
+            rocketBounds,
+            b.x,
+            b.y,
+            b.radius + 10,
+            s.explodedParts
+          );
+          if (pickupHit) {
             s.bombPickups.splice(i, 1);
-            // Throw a homing bomb from our ship directly at the Boss!
             s.activeBombs.push({
               x: s.shipX,
-              y: s.shipY - 24,
+              y: s.shipY + rocketBounds.minY - 8,
               vx: 0,
               vy: -520,
               damage: stats.bombDamage,
@@ -1183,7 +1939,7 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
             });
             s.floatingTexts.push({
               x: s.shipX,
-              y: s.shipY - 40,
+              y: s.shipY + rocketBounds.minY - 16,
               text: 'Ném Bom!',
               color: '#fbbf24',
               life: 0.75
@@ -1210,15 +1966,18 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
             ab.y += ab.vy * dt;
 
             if (dist < boss.radius + 16) {
-              boss.hp = Math.max(0, boss.hp - ab.damage);
+              const effectiveDamage = boss.shieldActive
+                ? Math.max(25, Math.round(ab.damage * 0.25))
+                : ab.damage;
+              boss.hp = Math.max(0, boss.hp - effectiveDamage);
               boss.hitFlash = 0.22;
-              spawnBurst(ab.x, ab.y, '#f97316', 24, 300);
-              spawnBurst(ab.x, ab.y, '#fef08a', 12, 180);
+              spawnBurst(ab.x, ab.y, boss.shieldActive ? '#38bdf8' : '#f97316', 22, 300);
+              spawnBurst(ab.x, ab.y, '#fef08a', 10, 180);
               s.floatingTexts.push({
                 x: boss.x + (Math.random() - 0.5) * 40,
                 y: boss.y + 10,
-                text: `-${ab.damage}`,
-                color: '#fb923c',
+                text: boss.shieldActive ? `-${effectiveDamage} (Lá Chắn)` : `-${effectiveDamage}`,
+                color: boss.shieldActive ? '#38bdf8' : '#fb923c',
                 life: 0.95
               });
               s.activeBombs.splice(i, 1);
@@ -1228,6 +1987,11 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
                 boss.defeatTimer = 1.1;
                 boss.laserState = 'idle';
                 boss.dashState = 'idle';
+                boss.shieldActive = false;
+                s.windForce = 0;
+                s.windTimer = 0;
+                s.vortexPullTimer = 0;
+                s.heatZones = [];
                 s.bossProjectiles = [];
                 spawnBurst(boss.x, boss.y, '#fbbf24', 45, 360);
               }
@@ -1238,16 +2002,31 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           }
         }
 
-        // Update Boss Projectiles & Collision
+        // Update Boss Projectiles & Exact Block-Shape Collision
         for (let i = s.bossProjectiles.length - 1; i >= 0; i--) {
           const p = s.bossProjectiles[i];
           p.age = (p.age || 0) + dt;
           const waveVx = p.waveAmp ? Math.cos(p.age * 5 + (p.wavePhase || 0)) * p.waveAmp : 0;
           p.x += (p.vx + waveVx) * dt;
           p.y += p.vy * dt;
-          if (Math.hypot(p.x - s.shipX, p.y - s.shipY) < p.radius + 22) {
+
+          const hitBlock = findExactRocketBlockHit(
+            s.shipX,
+            s.shipY,
+            s.tilt,
+            currentGrid,
+            rocketBounds,
+            p.x,
+            p.y,
+            p.radius * 0.88,
+            s.explodedParts
+          );
+          if (hitBlock) {
             s.bossProjectiles.splice(i, 1);
-            damageShip('Trúng đạn năng lượng của Boss!');
+            if (p.kind === 'frost_wave' || p.kind === 'ice_shard') {
+              s.frostDebuffTimer = 3.0;
+            }
+            applyPartImpact(hitBlock.part.category, 21, hitBlock.contactX, hitBlock.contactY, hitBlock.key, 0);
             continue;
           }
           if (p.y > canvas.height + 40 || p.y < -40 || p.x < -40 || p.x > canvas.width + 40) {
@@ -1255,37 +2034,26 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           }
         }
 
-        // Meteor Block-Accurate Hitbox Collision
-        const cellSize = 24;
-        const centerR = 5;
-        const centerC = 4;
-        const gridEntries = Object.entries(currentGrid);
-        let meteorHit = false;
-
-        if (s.invulnerableTimer <= 0) {
-          for (const [key, part] of gridEntries) {
-            if (!part) continue;
-            const [rStr, cStr] = key.split('-');
-            const r = parseInt(rStr, 10);
-            const c = parseInt(cStr, 10);
-            const blockX = s.shipX + (c - centerC) * cellSize;
-            const blockY = s.shipY + (r - centerR) * cellSize;
-
-            for (let mIdx = s.meteors.length - 1; mIdx >= 0; mIdx--) {
-              const m = s.meteors[mIdx];
-              if (Math.hypot(m.x - blockX, m.y - blockY) < m.radius + cellSize * 0.38) {
-                meteorHit = true;
-                spawnBurst(m.x, m.y, '#fb923c', 16, 200);
-                s.meteors.splice(mIdx, 1);
-                break;
-              }
-            }
-            if (meteorHit) break;
+        // Meteor Exact Block-Shape Collision (handles consecutive meteors without dropping hits)
+        for (let mIdx = s.meteors.length - 1; mIdx >= 0; mIdx--) {
+          const m = s.meteors[mIdx];
+          const hitBlock = findExactRocketBlockHit(
+            s.shipX,
+            s.shipY,
+            s.tilt,
+            currentGrid,
+            rocketBounds,
+            m.x,
+            m.y,
+            m.radius * 0.85,
+            s.explodedParts
+          );
+          if (hitBlock) {
+            const meteorDamage = Math.round(22 + Math.max(0, m.radius - 16) * 0.85);
+            s.meteors.splice(mIdx, 1);
+            applyPartImpact(hitBlock.part.category, meteorDamage, hitBlock.contactX, hitBlock.contactY, hitBlock.key, 0);
+            continue;
           }
-        }
-
-        if (meteorHit) {
-          damageShip('Thiên thạch đã va chạm vào thân phi thuyền!');
         }
 
         for (let i = s.meteors.length - 1; i >= 0; i--) {
@@ -1299,24 +2067,25 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           }
         }
 
+        // Gold Coins Exact Block Pickup
         for (let i = s.coins.length - 1; i >= 0; i--) {
           const c = s.coins[i];
           c.y += c.vy * dt;
           c.pulse += dt * 4;
 
-          let collected = Math.hypot(c.x - s.shipX, c.y - s.shipY) < c.radius + 32;
-          if (!collected) {
-            for (const [key, part] of gridEntries) {
-              if (!part) continue;
-              const [rStr, cStr] = key.split('-');
-              const bx = s.shipX + (parseInt(cStr, 10) - centerC) * cellSize;
-              const by = s.shipY + (parseInt(rStr, 10) - centerR) * cellSize;
-              if (Math.hypot(c.x - bx, c.y - by) < c.radius + 16) {
-                collected = true;
-                break;
-              }
-            }
-          }
+          const collected = Boolean(
+            findExactRocketBlockHit(
+              s.shipX,
+              s.shipY,
+              s.tilt,
+              currentGrid,
+              rocketBounds,
+              c.x,
+              c.y,
+              c.radius + 6,
+              s.explodedParts
+            )
+          );
 
           if (collected) {
             setGold(g => g + c.value);
@@ -1333,7 +2102,24 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           }
         }
 
-        // Particles & Floating Texts
+        // Localized Subsystem Explosion Debris, Shockwaves, Particles & Floating Texts
+        for (let i = s.debris.length - 1; i >= 0; i--) {
+          const d = s.debris[i];
+          d.x += d.vx * dt;
+          d.y += d.vy * dt;
+          d.vy += 120 * dt;
+          d.vx *= 1 - 0.6 * dt;
+          d.angle += d.angVel * dt;
+          d.life -= dt;
+          if (d.life <= 0) s.debris.splice(i, 1);
+        }
+        for (let i = s.shockwaves.length - 1; i >= 0; i--) {
+          const sw = s.shockwaves[i];
+          sw.life -= dt;
+          const prog = 1 - Math.max(0, sw.life / sw.maxLife);
+          sw.radius = 10 + (sw.maxRadius - 10) * prog;
+          if (sw.life <= 0) s.shockwaves.splice(i, 1);
+        }
         for (let i = s.particles.length - 1; i >= 0; i--) {
           const pt = s.particles[i];
           pt.x += pt.vx * dt;
@@ -1358,6 +2144,9 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           setSpeedHud(Math.round(s.speed));
           setMaxSpeedReached(Math.round(s.maxSpeed));
           setFuelHudPct(fuelPct);
+          setFlightTimeHud(s.flightTime);
+          setFrostActiveHud(s.frostDebuffTimer > 0);
+          setWindActiveHud(Math.round(s.windForce));
 
           if (s.boss) {
             setBossHud({
@@ -1366,7 +2155,8 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
               skillLabel: s.boss.skillLabel,
               hp: s.boss.hp,
               maxHp: s.boss.maxHp,
-              archetype: s.boss.archetype
+              archetype: s.boss.archetype,
+              shieldActive: s.boss.shieldActive
             });
           }
           setTelemetry(prev => ({
@@ -1386,41 +2176,27 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
       // ================= RENDERING =================
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
-      gradient.addColorStop(0, '#020617');
-      gradient.addColorStop(0.5, '#090d16');
-      gradient.addColorStop(1, '#0f172a');
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      // Scrolling starfield (static during countdown, scrolls in flight)
-      ctx.fillStyle = '#ffffff';
-      const starScroll = s.launchPhase === 'countdown' ? 0 : (s.altitude * 0.35) + currentTime * 0.04;
-      for (let i = 0; i < 140; i++) {
-        const sx = (i * 137) % Math.max(1, canvas.width);
-        const sy = ((i * 91) + starScroll) % Math.max(1, canvas.height);
-        const size = i % 3 === 0 ? 2.6 : i % 2 === 0 ? 1.8 : 1.2;
-        ctx.globalAlpha = 0.5 + (i % 5) * 0.09;
-        ctx.fillRect(sx, sy, size, size);
-      }
-      ctx.globalAlpha = 1.0;
-
-      // Distant planet
       ctx.save();
-      const px = canvas.width - 140;
-      const py = 150;
-      ctx.beginPath();
-      ctx.arc(px, py, 68, 0, Math.PI * 2);
-      const planetGrad = ctx.createRadialGradient(px - 20, py - 20, 10, px, py, 68);
-      planetGrad.addColorStop(0, '#38bdf8');
-      planetGrad.addColorStop(0.7, '#1e3a8a');
-      planetGrad.addColorStop(1, '#0f172a');
-      ctx.fillStyle = planetGrad;
-      ctx.fill();
-      ctx.restore();
+      if (s.shakeTimer > 0 && !pausedRef.current) {
+        const sx = (Math.random() - 0.5) * 2 * s.shakeIntensity;
+        const sy = (Math.random() - 0.5) * 2 * s.shakeIntensity;
+        ctx.translate(sx, sy);
+      }
+
+      const activePlanetCfg = getPlanetById(planetIdRef.current);
+      renderPlanetBackdrop(
+        ctx,
+        canvas.width,
+        canvas.height,
+        planetIdRef.current as PlanetStageId,
+        s.altitude,
+        currentTime,
+        s.launchPhase === 'countdown',
+        activePlanetCfg.skyColors || ['#020617', '#090d16', '#0f172a']
+      );
 
       // 2D Launchpad & Release Clamps during countdown and early liftoff
-      if (level === 1 && (s.launchPhase === 'countdown' || s.liftoffTimer < 2.2)) {
+      if (s.launchPhase === 'countdown' || s.liftoffTimer < 2.2) {
         const padDropY = s.launchPhase === 'countdown' ? 0 : s.liftoffTimer * 360;
         const padBaseY = canvas.height * 0.78 + 56 + padDropY;
         if (padBaseY < canvas.height + 160) {
@@ -1444,12 +2220,95 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
         }
       }
 
+      // Environmental Hazards Overlay: Mercury Heat Zones
+      s.heatZones.forEach(hz => {
+        ctx.save();
+        if (hz.warningTimer > 0) {
+          const pulse = 0.55 + Math.sin(currentTime * 0.02) * 0.3;
+          ctx.strokeStyle = `rgba(251, 146, 60, ${pulse})`;
+          ctx.setLineDash([8, 6]);
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(hz.x, hz.y, hz.radius, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = 'rgba(249, 115, 22, 0.14)';
+          ctx.fill();
+        } else {
+          const magmaGrad = ctx.createRadialGradient(hz.x, hz.y, 8, hz.x, hz.y, hz.radius);
+          magmaGrad.addColorStop(0, 'rgba(254, 240, 138, 0.55)');
+          magmaGrad.addColorStop(0.55, 'rgba(249, 115, 22, 0.42)');
+          magmaGrad.addColorStop(1, 'rgba(220, 38, 38, 0.08)');
+          ctx.fillStyle = magmaGrad;
+          ctx.beginPath();
+          ctx.arc(hz.x, hz.y, hz.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(251, 146, 60, 0.85)';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+        }
+        ctx.restore();
+      });
+
+      // Environmental Hazards Overlay: Wind / Dust Storm / Vortex / Frost
+      if (Math.abs(s.windForce) > 5) {
+        ctx.save();
+        const windColor =
+          planetIdRef.current === 'venus'
+            ? 'rgba(250, 204, 21, 0.28)'
+            : planetIdRef.current === 'mars'
+              ? 'rgba(248, 113, 113, 0.3)'
+              : 'rgba(96, 165, 250, 0.3)';
+        ctx.strokeStyle = windColor;
+        ctx.lineWidth = 2;
+        const dir = s.windForce > 0 ? 1 : -1;
+        for (let wi = 0; wi < 16; wi++) {
+          const wy = (wi * 53 + 24) % Math.max(1, canvas.height);
+          const wx = (((wi * 127 + currentTime * 0.45 * dir) % canvas.width) + canvas.width) % canvas.width;
+          ctx.beginPath();
+          ctx.moveTo(wx, wy);
+          ctx.lineTo(wx + dir * 48, wy + 4);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      if (s.dustStormTimer > 0) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(127, 29, 29, 0.16)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.restore();
+      }
+
+      if (s.vortexPullTimer > 0 && s.boss && s.boss.active && !s.boss.defeated) {
+        ctx.save();
+        ctx.translate(s.boss.x, s.boss.y);
+        ctx.rotate(currentTime * 0.004);
+        for (let r = 1; r <= 3; r++) {
+          ctx.strokeStyle = `rgba(251, 146, 60, ${0.42 - r * 0.09})`;
+          ctx.lineWidth = 3;
+          ctx.setLineDash([28, 18]);
+          ctx.beginPath();
+          ctx.arc(0, 0, 90 + r * 65, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      if (s.frostDebuffTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.45)';
+        ctx.lineWidth = 8;
+        ctx.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
+        ctx.restore();
+      }
+
       // Render Boss Laser Beam (Telegraph / Firing)
       if (s.boss && s.boss.active && !s.boss.defeated && s.boss.laserState !== 'idle') {
         const lx = s.boss.laserX;
         if (s.boss.laserState === 'warning') {
           ctx.save();
-          ctx.strokeStyle = 'rgba(239, 68, 68, 0.7)';
+          ctx.strokeStyle = 'rgba(239, 68, 68, 0.75)';
           ctx.setLineDash([10, 8]);
           ctx.lineWidth = 3;
           ctx.beginPath();
@@ -1459,292 +2318,40 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           ctx.restore();
         } else if (s.boss.laserState === 'firing') {
           ctx.save();
+          const beamColor =
+            s.boss.archetype === 'neptune' ? 'rgba(56, 189, 248, 0.85)' : 'rgba(239, 68, 68, 0.85)';
           const beamGrad = ctx.createLinearGradient(lx - 26, 0, lx + 26, 0);
-          beamGrad.addColorStop(0, 'rgba(239, 68, 68, 0)');
-          beamGrad.addColorStop(0.3, 'rgba(239, 68, 68, 0.85)');
+          beamGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+          beamGrad.addColorStop(0.3, beamColor);
           beamGrad.addColorStop(0.5, '#ffffff');
-          beamGrad.addColorStop(0.7, 'rgba(239, 68, 68, 0.85)');
-          beamGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          beamGrad.addColorStop(0.7, beamColor);
+          beamGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
           ctx.fillStyle = beamGrad;
           ctx.fillRect(lx - 28, s.boss.y + 20, 56, canvas.height);
           ctx.restore();
         }
       }
 
-      // Render Boss
+      // Render Planet Boss Sprite
       if (s.boss && s.boss.active && !s.boss.defeated) {
         const b = s.boss;
-        ctx.save();
-        ctx.translate(b.x, b.y);
-
-        if (b.dashState === 'telegraph') {
-          ctx.strokeStyle = b.archetype === 'astro_phoenix' ? 'rgba(249, 115, 22, 0.85)' : 'rgba(192, 132, 252, 0.8)';
-          ctx.setLineDash([8, 8]);
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(0, b.radius * 0.6);
-          ctx.lineTo(b.archetype === 'astro_phoenix' ? b.dashDirX * 0.62 : 0, canvas.height - b.y);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-
-        if (b.archetype === 'ufo_scout') {
-          // Classic UFO Flying Saucer
-          const glow = ctx.createRadialGradient(0, 12, 6, 0, 26, 70);
-          glow.addColorStop(0, 'rgba(52, 211, 153, 0.45)');
-          glow.addColorStop(1, 'transparent');
-          ctx.fillStyle = glow;
-          ctx.beginPath();
-          ctx.arc(0, 20, 70, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.beginPath();
-          ctx.arc(0, -10, 28, Math.PI, 0);
-          ctx.fillStyle = b.hitFlash > 0 ? '#ffffff' : '#38bdf8';
-          ctx.fill();
-          ctx.strokeStyle = '#bae6fd';
-          ctx.lineWidth = 2;
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.ellipse(0, 4, b.radius, 19, 0, 0, Math.PI * 2);
-          const hullGrad = ctx.createLinearGradient(-b.radius, -10, b.radius, 20);
-          hullGrad.addColorStop(0, b.hitFlash > 0 ? '#fca5a5' : '#cbd5e1');
-          hullGrad.addColorStop(0.5, b.hitFlash > 0 ? '#ffffff' : '#64748b');
-          hullGrad.addColorStop(1, '#1e293b');
-          ctx.fillStyle = hullGrad;
-          ctx.fill();
-          ctx.strokeStyle = '#94a3b8';
-          ctx.lineWidth = 2;
-          ctx.stroke();
-
-          for (let li = -2; li <= 2; li++) {
-            const on = Math.floor(b.phaseTimer * 6 + li + 3) % 2 === 0;
-            ctx.beginPath();
-            ctx.arc(li * 18, 4, 4, 0, Math.PI * 2);
-            ctx.fillStyle = on ? '#34d399' : '#065f46';
-            ctx.fill();
-          }
-        } else if (b.archetype === 'ufo_mothership') {
-          ctx.beginPath();
-          ctx.moveTo(-b.radius, 0);
-          ctx.lineTo(-34, -28);
-          ctx.lineTo(34, -28);
-          ctx.lineTo(b.radius, 0);
-          ctx.lineTo(40, 24);
-          ctx.lineTo(-40, 24);
-          ctx.closePath();
-          ctx.fillStyle = b.hitFlash > 0 ? '#ffffff' : '#475569';
-          ctx.fill();
-          ctx.strokeStyle = '#f87171';
-          ctx.lineWidth = 2.5;
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.arc(0, 2, 18, 0, Math.PI * 2);
-          ctx.fillStyle = b.laserState === 'firing' ? '#ffffff' : '#ef4444';
-          ctx.fill();
-          ctx.strokeStyle = '#fca5a5';
-          ctx.lineWidth = 3;
-          ctx.stroke();
-        } else if (b.archetype === 'void_overlord') {
-          ctx.save();
-          ctx.rotate(b.phaseTimer * 1.4);
-          ctx.strokeStyle = '#a855f7';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(0, 0, b.radius - 6, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-
-          ctx.beginPath();
-          ctx.moveTo(0, -42);
-          ctx.lineTo(52, 0);
-          ctx.lineTo(0, 42);
-          ctx.lineTo(-52, 0);
-          ctx.closePath();
-          ctx.fillStyle = b.hitFlash > 0 ? '#ffffff' : '#3b0764';
-          ctx.fill();
-          ctx.strokeStyle = '#c084fc';
-          ctx.lineWidth = 2.5;
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.arc(0, 0, 15, 0, Math.PI * 2);
-          ctx.fillStyle = '#e879f9';
-          ctx.fill();
-        } else if (b.archetype === 'solar_titan') {
-          // Radiant Golden Sun Battleship with Rotating Corona Rays
-          ctx.save();
-          ctx.rotate(b.phaseTimer * 0.9);
-          for (let r = 0; r < 12; r++) {
-            const ang = (r * Math.PI * 2) / 12;
-            ctx.beginPath();
-            ctx.moveTo(Math.cos(ang - 0.14) * 34, Math.sin(ang - 0.14) * 34);
-            ctx.lineTo(Math.cos(ang) * (b.radius + 4), Math.sin(ang) * (b.radius + 4));
-            ctx.lineTo(Math.cos(ang + 0.14) * 34, Math.sin(ang + 0.14) * 34);
-            ctx.closePath();
-            ctx.fillStyle = b.hitFlash > 0 ? '#ffffff' : '#f59e0b';
-            ctx.fill();
-          }
-          ctx.restore();
-
-          const sunGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, 42);
-          sunGrad.addColorStop(0, '#ffffff');
-          sunGrad.addColorStop(0.4, '#fef08a');
-          sunGrad.addColorStop(0.85, '#f97316');
-          sunGrad.addColorStop(1, '#b45309');
-          ctx.beginPath();
-          ctx.arc(0, 0, 40, 0, Math.PI * 2);
-          ctx.fillStyle = b.hitFlash > 0 ? '#ffffff' : sunGrad;
-          ctx.fill();
-          ctx.strokeStyle = '#fde047';
-          ctx.lineWidth = 2.5;
-          ctx.stroke();
-        } else if (b.archetype === 'cryo_leviathan') {
-          // Sharp Crystalline Cyan-Ice Warship
-          const iceAura = ctx.createRadialGradient(0, 0, 12, 0, 0, b.radius + 10);
-          iceAura.addColorStop(0, 'rgba(56, 189, 248, 0.35)');
-          iceAura.addColorStop(1, 'transparent');
-          ctx.fillStyle = iceAura;
-          ctx.beginPath();
-          ctx.arc(0, 0, b.radius + 10, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Jagged ice wings
-          ctx.beginPath();
-          ctx.moveTo(0, -34);
-          ctx.lineTo(26, -12);
-          ctx.lineTo(b.radius, -18);
-          ctx.lineTo(44, 14);
-          ctx.lineTo(18, 36);
-          ctx.lineTo(0, 24);
-          ctx.lineTo(-18, 36);
-          ctx.lineTo(-44, 14);
-          ctx.lineTo(-b.radius, -18);
-          ctx.lineTo(-26, -12);
-          ctx.closePath();
-          const iceGrad = ctx.createLinearGradient(0, -34, 0, 36);
-          iceGrad.addColorStop(0, b.hitFlash > 0 ? '#ffffff' : '#bae6fd');
-          iceGrad.addColorStop(0.5, b.hitFlash > 0 ? '#ffffff' : '#0284c7');
-          iceGrad.addColorStop(1, '#0f172a');
-          ctx.fillStyle = iceGrad;
-          ctx.fill();
-          ctx.strokeStyle = '#7dd3fc';
-          ctx.lineWidth = 2.5;
-          ctx.stroke();
-
-          // Diamond cryo core
-          ctx.beginPath();
-          ctx.moveTo(0, -14);
-          ctx.lineTo(12, 0);
-          ctx.lineTo(0, 16);
-          ctx.lineTo(-12, 0);
-          ctx.closePath();
-          ctx.fillStyle = '#e0f2fe';
-          ctx.fill();
-        } else if (b.archetype === 'mecha_kraken') {
-          // Dark-Steel Cybernetic Cephalopod UFO with 4 Waving Mechanical Tentacles
-          const tentacleXs = [-40, -14, 14, 40];
-          tentacleXs.forEach((tx, idx) => {
-            const sway = Math.sin(b.phaseTimer * 4.5 + idx * 1.2) * 14;
-            ctx.beginPath();
-            ctx.moveTo(tx * 0.7, 10);
-            ctx.quadraticCurveTo(tx + sway, 32, tx * 1.15 - sway * 0.6, 52);
-            ctx.strokeStyle = '#64748b';
-            ctx.lineWidth = 7;
-            ctx.lineCap = 'round';
-            ctx.stroke();
-
-            ctx.beginPath();
-            ctx.arc(tx * 1.15 - sway * 0.6, 52, 5, 0, Math.PI * 2);
-            ctx.fillStyle = idx % 2 === 0 ? '#f43f5e' : '#f59e0b';
-            ctx.fill();
-          });
-
-          // Armored dome
-          ctx.beginPath();
-          ctx.arc(0, 2, 38, Math.PI, 0);
-          ctx.lineTo(44, 18);
-          ctx.lineTo(-44, 18);
-          ctx.closePath();
-          ctx.fillStyle = b.hitFlash > 0 ? '#ffffff' : '#334155';
-          ctx.fill();
-          ctx.strokeStyle = '#f43f5e';
-          ctx.lineWidth = 2.5;
-          ctx.stroke();
-
-          // Twin glowing eyes
-          [-16, 16].forEach(ex => {
-            ctx.beginPath();
-            ctx.arc(ex, 0, 6.5, 0, Math.PI * 2);
-            ctx.fillStyle = '#fb7185';
-            ctx.fill();
-          });
-        } else if (b.archetype === 'astro_phoenix') {
-          // Blazing Crimson-Gold Winged Phoenix Craft
-          const flap = Math.sin(b.phaseTimer * 6) * 10;
-          ctx.beginPath();
-          ctx.moveTo(0, -34);
-          ctx.lineTo(18, -10);
-          ctx.lineTo(b.radius + 4, -22 + flap);
-          ctx.lineTo(38, 18 + flap * 0.5);
-          ctx.lineTo(14, 12);
-          ctx.lineTo(0, 38);
-          ctx.lineTo(-14, 12);
-          ctx.lineTo(-38, 18 + flap * 0.5);
-          ctx.lineTo(-b.radius - 4, -22 + flap);
-          ctx.lineTo(-18, -10);
-          ctx.closePath();
-          const phGrad = ctx.createLinearGradient(0, -34, 0, 38);
-          phGrad.addColorStop(0, b.hitFlash > 0 ? '#ffffff' : '#fef08a');
-          phGrad.addColorStop(0.45, b.hitFlash > 0 ? '#ffffff' : '#ef4444');
-          phGrad.addColorStop(1, '#9a3412');
-          ctx.fillStyle = phGrad;
-          ctx.fill();
-          ctx.strokeStyle = '#fbbf24';
-          ctx.lineWidth = 2.5;
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.arc(0, 0, 11, 0, Math.PI * 2);
-          ctx.fillStyle = '#fef08a';
-          ctx.fill();
-        } else {
-          // Singularity Core: Black Hole Sphere + Dual Counter-Rotating Accretion Rings
-          ctx.save();
-          ctx.rotate(b.phaseTimer * 2.2);
-          ctx.strokeStyle = '#a855f7';
-          ctx.lineWidth = 4;
-          ctx.setLineDash([22, 10]);
-          ctx.beginPath();
-          ctx.arc(0, 0, b.radius - 2, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-
-          ctx.save();
-          ctx.rotate(-b.phaseTimer * 2.8);
-          ctx.strokeStyle = '#22d3ee';
-          ctx.lineWidth = 3;
-          ctx.setLineDash([14, 10]);
-          ctx.beginPath();
-          ctx.arc(0, 0, b.radius - 16, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-
-          // Event horizon core
-          ctx.beginPath();
-          ctx.arc(0, 0, 28, 0, Math.PI * 2);
-          ctx.fillStyle = b.hitFlash > 0 ? '#ffffff' : '#020617';
-          ctx.fill();
-          ctx.strokeStyle = '#e879f9';
-          ctx.lineWidth = 3;
-          ctx.stroke();
-        }
-        ctx.restore();
+        renderPlanetBossSprite(
+          ctx,
+          b.archetype,
+          b.x,
+          b.y,
+          b.radius,
+          b.phaseTimer,
+          b.hitFlash,
+          b.shieldActive,
+          b.dashState === 'telegraph',
+          b.dashDirX,
+          canvas.height
+        );
       }
 
-      // Render Upgraded Aerospace Rocket
+      // Render Upgraded Aerospace Rocket (hidden once exploded into debris)
+      if (!s.isExploding && !s.isDead) {
       ctx.save();
       ctx.translate(s.shipX, s.shipY);
       ctx.rotate(s.tilt);
@@ -1754,13 +2361,15 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
       const centerC = 4;
       const gridEntries = Object.entries(currentGrid);
 
-      // 1. Per-Engine Animated Mach-Diamond Exhaust Plumes
-      if (!s.isDead && (s.launchPhase === 'flying' || s.countdownTimer <= 1.25)) {
+      // 1. Per-Engine Animated Mach-Diamond Exhaust Plumes (suppressed when fuel empty or engine stalled)
+      const hasFlameThrust = s.fuel > 0 && s.partHealth.engine > 15;
+      if (hasFlameThrust && (s.launchPhase === 'flying' || s.countdownTimer <= 1.25)) {
         const isBoosting = keys.w || keys.W || keys.ArrowUp;
         const isBraking = keys.s || keys.S || keys.ArrowDown;
-        const boostMult = s.launchPhase === 'countdown'
+        const healthScale = s.launchPhase === 'countdown' ? 1 : Math.max(0.3, s.partHealth.engine / 100);
+        const boostMult = (s.launchPhase === 'countdown'
           ? 0.85
-          : isBoosting ? 1.45 : isBraking ? 0.7 : 1.0;
+          : isBoosting ? 1.45 : isBraking ? 0.7 : 1.0) * healthScale;
 
         const engineEntries = gridEntries.filter(([, part]) => part && part.category === 'engine');
         const plumeAnchors: { x: number; y: number; shapeType: string }[] = [];
@@ -1827,21 +2436,23 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
         });
       }
 
-      if (s.invulnerableTimer > 0) {
+      if (s.shipImpactFlash > 0) {
         ctx.save();
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
-        ctx.lineWidth = 2.5;
-        ctx.setLineDash([8, 5]);
+        const flashGlow = ctx.createRadialGradient(0, 0, 10, 0, 0, 74);
+        flashGlow.addColorStop(0, 'rgba(254, 240, 138, 0.45)');
+        flashGlow.addColorStop(0.6, 'rgba(249, 115, 22, 0.25)');
+        flashGlow.addColorStop(1, 'transparent');
+        ctx.fillStyle = flashGlow;
         ctx.beginPath();
-        ctx.arc(0, 0, 68, 0, Math.PI * 2);
-        ctx.stroke();
+        ctx.arc(0, 0, 74, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
       }
 
-      // 2. Render Each Aerospace Part with 3D Cylindrical Shading & True Geometry
+      // 2. Render Each Active (Non-Exploded) Aerospace Part with 3D Cylindrical Shading & True Geometry
       const half = cellSize / 2;
       gridEntries.forEach(([key, part]) => {
-        if (!part) return;
+        if (!part || s.explodedParts.has(part.category)) return;
         const [rStr, cStr] = key.split('-');
         const r = parseInt(rStr, 10);
         const c = parseInt(cStr, 10);
@@ -2163,10 +2774,65 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           ctx.strokeRect(-half, -half, cellSize, cellSize);
         }
 
+        // Localized Damage Scorch & Impact Flash on this exact block
+        const catHp = s.partHealth[part.category];
+        if (catHp < 65) {
+          ctx.fillStyle = catHp < 25 ? 'rgba(239, 68, 68, 0.35)' : 'rgba(249, 115, 22, 0.22)';
+          ctx.fillRect(-half + 1, -half + 1, cellSize - 2, cellSize - 2);
+        }
+        if (s.partFlashTimers[key] > 0) {
+          ctx.fillStyle = 'rgba(254, 240, 138, 0.72)';
+          ctx.fillRect(-half, -half, cellSize, cellSize);
+        }
+
         ctx.restore();
       });
 
       ctx.restore();
+      }
+
+      // Render Explosion Debris Fragments & Shockwave Rings
+      if (s.debris.length > 0) {
+        s.debris.forEach(d => {
+          const alpha = Math.max(0, d.life / d.maxLife);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(d.x, d.y);
+          ctx.rotate(d.angle);
+          ctx.fillStyle = d.part.color || '#94a3b8';
+          ctx.fillRect(-9, -9, 18, 18);
+          ctx.strokeStyle = '#fb923c';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(-9, -9, 18, 18);
+          ctx.restore();
+        });
+      }
+
+      s.shockwaves.forEach(sw => {
+        const alpha = Math.max(0, sw.life / sw.maxLife);
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.8;
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 4 * alpha;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      if (s.explosionFlash > 0) {
+        ctx.save();
+        const flashR = 160;
+        const fg = ctx.createRadialGradient(s.shipX, s.shipY, 10, s.shipX, s.shipY, flashR);
+        fg.addColorStop(0, `rgba(255, 255, 255, ${s.explosionFlash * 2.2})`);
+        fg.addColorStop(0.5, `rgba(251, 146, 60, ${s.explosionFlash * 1.4})`);
+        fg.addColorStop(1, 'transparent');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(s.shipX, s.shipY, flashR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
 
       // Render Upgraded Procedural Rocky Meteors
       s.meteors.forEach(m => {
@@ -2319,16 +2985,62 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
         ctx.restore();
       });
 
-      // Render Boss Projectiles
+      // Render Boss Projectiles (distinct visuals per planet boss skill)
       s.bossProjectiles.forEach(p => {
         ctx.save();
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-        ctx.fillStyle = p.color;
-        ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = '#ffffff';
-        ctx.stroke();
+        ctx.translate(p.x, p.y);
+        if (p.kind === 'toxic_cloud') {
+          const cg = ctx.createRadialGradient(0, 0, 2, 0, 0, p.radius * 1.3);
+          cg.addColorStop(0, 'rgba(190, 242, 100, 0.92)');
+          cg.addColorStop(0.6, 'rgba(132, 204, 22, 0.65)');
+          cg.addColorStop(1, 'transparent');
+          ctx.fillStyle = cg;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.radius * 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (p.kind === 'frost_wave') {
+          ctx.beginPath();
+          ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+          ctx.fillStyle = '#06b6d4';
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = '#e0f2fe';
+          ctx.stroke();
+        } else if (p.kind === 'ice_shard') {
+          ctx.rotate(Math.atan2(p.vy, p.vx) - Math.PI / 2);
+          ctx.beginPath();
+          ctx.moveTo(0, -p.radius * 1.45);
+          ctx.lineTo(p.radius * 0.75, 0);
+          ctx.lineTo(0, p.radius * 1.15);
+          ctx.lineTo(-p.radius * 0.75, 0);
+          ctx.closePath();
+          ctx.fillStyle = p.color;
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        } else if (p.kind === 'stone') {
+          ctx.rotate((p.age || 0) * 3);
+          ctx.beginPath();
+          ctx.moveTo(-p.radius, -p.radius * 0.4);
+          ctx.lineTo(p.radius * 0.2, -p.radius);
+          ctx.lineTo(p.radius, p.radius * 0.3);
+          ctx.lineTo(-p.radius * 0.3, p.radius);
+          ctx.closePath();
+          ctx.fillStyle = '#d97706';
+          ctx.fill();
+          ctx.strokeStyle = '#fde68a';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+          ctx.fillStyle = p.color;
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+        }
         ctx.restore();
       });
 
@@ -2380,6 +3092,8 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
         ctx.restore();
       });
 
+      ctx.restore(); // End subtle screen-shake transform
+
       animationId = requestAnimationFrame(gameLoop);
     };
 
@@ -2398,8 +3112,10 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
         {/* Top-Left Telemetry & Controls HUD */}
         <div className="absolute top-3 left-3 sm:top-5 sm:left-5 bg-slate-900/90 border border-indigo-500/30 p-3 sm:p-4 rounded-2xl text-xs text-white flex flex-col gap-2 shadow-2xl backdrop-blur-md w-60 sm:w-72 z-30">
           <div className="flex justify-between items-center gap-1.5">
-            <span className="text-cyan-400 font-bold tracking-wide">Màn {currentLevel}</span>
-            <div className="flex items-center gap-1.5">
+            <span className="text-cyan-400 font-bold tracking-wide truncate">
+              Màn {currentLevel} · {activePlanet.name}
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
               <span className="font-mono tabular-nums text-amber-400 font-semibold flex items-center gap-1 mr-1">
                 <Coins className="w-3.5 h-3.5" />
                 {gold.toLocaleString()}
@@ -2425,12 +3141,6 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
 
           <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums text-[11px]">
             <div className="bg-slate-950/80 border border-slate-800 rounded-lg px-2 py-1.5 flex items-center justify-between">
-              <span className="text-emerald-400 flex items-center gap-1">
-                <Shield className="w-3 h-3" /> Giáp
-              </span>
-              <strong className="text-white">{shipHp}/{shipStats.maxHp}</strong>
-            </div>
-            <div className="bg-slate-950/80 border border-slate-800 rounded-lg px-2 py-1.5 flex items-center justify-between">
               <span className="text-cyan-400">Độ cao</span>
               <strong className="text-white">{Math.round(totalAltitudeHud).toLocaleString()} m</strong>
             </div>
@@ -2443,6 +3153,12 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
             <div className="bg-slate-950/80 border border-slate-800 rounded-lg px-2 py-1.5 flex items-center justify-between">
               <span className="text-amber-300">Lực đẩy</span>
               <strong className="text-white">{shipStats.totalThrust} kN</strong>
+            </div>
+            <div className="bg-slate-950/80 border border-slate-800 rounded-lg px-2 py-1.5 flex items-center justify-between">
+              <span className="text-slate-400">Va chạm</span>
+              <strong className={collisionCountHud > 0 ? 'text-orange-300' : 'text-white'}>
+                {collisionCountHud} lần
+              </strong>
             </div>
           </div>
 
@@ -2470,12 +3186,95 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
             </div>
           </div>
 
+          {(frostActiveHud || Math.abs(windActiveHud) > 5) && (
+            <div className="flex flex-wrap gap-1.5">
+              {frostActiveHud && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-950/90 border border-cyan-400/50 text-[10px] font-bold text-cyan-200">
+                  <Snowflake className="w-3 h-3 text-cyan-300" /> Băng giá: Giảm lái
+                </span>
+              )}
+              {Math.abs(windActiveHud) > 5 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-950/90 border border-amber-400/50 text-[10px] font-bold text-amber-200">
+                  <Wind className="w-3 h-3 text-amber-300" /> Gió đẩy {windActiveHud > 0 ? '→' : '←'}
+                </span>
+              )}
+            </div>
+          )}
+
           <div className="text-[11px] text-slate-400 border-t border-slate-800 pt-1.5">
             {bossHud?.active
               ? 'Nhặt biểu tượng BOM để ném bom tấn công Boss!'
               : 'W, A, S, D hoặc mũi tên để bay · P tạm dừng'}
           </div>
         </div>
+
+        {/* Top-Right Compact Rocket Subsystem Status HUD */}
+        <div className="absolute top-3 right-3 sm:top-5 sm:right-5 bg-slate-900/80 border border-indigo-500/30 rounded-2xl text-xs text-white shadow-2xl backdrop-blur-md w-52 sm:w-60 z-30 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setStatusPanelCollapsed(c => !c)}
+            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-800/50 transition-colors cursor-pointer"
+          >
+            <span className="flex items-center gap-1.5 text-[11px] font-extrabold tracking-wider text-cyan-300 uppercase">
+              <Wrench className="w-3.5 h-3.5" />
+              Tình Trạng Tên Lửa
+            </span>
+            {statusPanelCollapsed ? (
+              <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+            ) : (
+              <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+            )}
+          </button>
+
+          {!statusPanelCollapsed && (
+            <div className="px-3.5 pb-3 pt-1 space-y-2 border-t border-slate-800/80">
+              {SUBSYSTEM_ORDER.map(({ key, label }) => {
+                const pct = Math.max(0, Math.min(100, Math.round(partHealthHud[key])));
+                const st = getPartStatusStyle(pct);
+                return (
+                  <div key={key} className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-200 font-medium">{label}</span>
+                      <span className={`font-mono tabular-nums font-bold ${st.textClass}`}>
+                        {pct <= 0 ? 'Đã nổ (0%)' : `${pct}%`}
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                      <div
+                        className={`h-full transition-all duration-150 ${st.barClass}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Non-blocking Impact & Critical Fuel/Engine Alerts */}
+        {(flightWarningBanner || impactNotice) && !gameOver && !chestModalOpen && (
+          <div className="absolute bottom-20 lg:bottom-5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 z-30 pointer-events-none">
+            {flightWarningBanner && (
+              <div className="bg-red-950/90 border border-red-500/60 text-red-200 px-4 py-1.5 rounded-xl text-xs font-extrabold tracking-wide flex items-center gap-2 shadow-xl backdrop-blur-md whitespace-nowrap">
+                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+                <span>{flightWarningBanner}</span>
+              </div>
+            )}
+            {impactNotice && (
+              <div
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2 shadow-lg backdrop-blur-md whitespace-nowrap border ${
+                  impactNotice.severity === 'crit'
+                    ? 'bg-red-900/90 border-red-400/60 text-red-100'
+                    : 'bg-amber-900/90 border-amber-400/60 text-amber-100'
+                }`}
+              >
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>{impactNotice.text}</span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* LAUNCH COUNTDOWN BANNER (Non-blocking center display) */}
         {countdownDisplay !== null && !isPaused && !gameOver && (
@@ -2503,9 +3302,14 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
         {bossHud && bossHud.active && (
           <div className="absolute top-5 left-1/2 -translate-x-1/2 w-[420px] max-w-[55vw] bg-slate-900/95 border border-red-500/40 rounded-2xl px-5 py-3 shadow-2xl backdrop-blur-md z-30">
             <div className="flex items-center justify-between gap-2 mb-1.5">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <Skull className="w-4 h-4 text-red-400 shrink-0" />
                 <span className="text-xs font-extrabold text-white truncate">{bossHud.name}</span>
+                {bossHud.shieldActive && (
+                  <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/60 text-[10px] font-bold text-sky-300 shrink-0">
+                    Lá chắn
+                  </span>
+                )}
               </div>
               <span className="text-xs font-mono tabular-nums text-red-300 font-bold shrink-0">
                 {bossHud.hp.toLocaleString()} / {bossHud.maxHp.toLocaleString()}
@@ -2513,7 +3317,11 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
             </div>
             <div className="w-full h-3 bg-slate-950 rounded-full border border-slate-800 overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-red-600 via-orange-500 to-amber-400 transition-all duration-150"
+                className={`h-full transition-all duration-150 ${
+                  bossHud.shieldActive
+                    ? 'bg-gradient-to-r from-sky-500 via-cyan-400 to-blue-400'
+                    : 'bg-gradient-to-r from-red-600 via-orange-500 to-amber-400'
+                }`}
                 style={{ width: `${Math.max(0, (bossHud.hp / bossHud.maxHp) * 100)}%` }}
               />
             </div>
@@ -2609,16 +3417,16 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           </div>
         )}
 
-        {/* MISSION FAILED / FLIGHT SUMMARY MODAL */}
+        {/* MISSION FAILED / FLIGHT FAILURE SUMMARY MODAL */}
         {gameOver && (
           <div className="absolute inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-            <div className="bg-slate-900/95 border border-slate-800 p-7 rounded-3xl max-w-md w-full flex flex-col items-center gap-5 text-center shadow-2xl">
+            <div className="bg-slate-900/95 border border-red-500/35 p-6 sm:p-7 rounded-3xl max-w-md w-full flex flex-col items-center gap-4 text-center shadow-2xl">
               <div className="w-14 h-14 rounded-2xl bg-red-500/20 border border-red-500/40 flex items-center justify-center text-red-400">
                 <ShieldAlert className="w-7 h-7" />
               </div>
               <div className="space-y-1.5">
-                <h3 className="text-xl font-extrabold text-red-400 tracking-wide">Kết Quả Chuyến Bay</h3>
-                <p className="text-xs text-slate-300">{gameOverReason}</p>
+                <h3 className="text-xl font-extrabold text-red-400 tracking-wide">Chuyến Bay Thất Bại</h3>
+                <p className="text-xs text-slate-300 leading-relaxed">{gameOverReason}</p>
               </div>
 
               <div className="w-full bg-slate-950 p-4 rounded-2xl border border-slate-800 font-mono tabular-nums text-xs space-y-2 text-left">
@@ -2627,16 +3435,33 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
                   <strong className="text-white">{Math.round(totalAltitudeHud).toLocaleString()} m</strong>
                 </div>
                 <div className="flex justify-between text-slate-400">
+                  <span>Thời gian bay:</span>
+                  <strong className="text-cyan-300">{formatFlightDuration(flightTimeHud)}</strong>
+                </div>
+                <div className="flex justify-between text-slate-400">
+                  <span>Số lần va chạm:</span>
+                  <strong className="text-orange-300">{collisionCountHud} lần</strong>
+                </div>
+                <div className="flex justify-between text-slate-400">
                   <span>Tốc độ tối đa:</span>
                   <strong className="text-indigo-300">{maxSpeedReached.toLocaleString()} m/s</strong>
                 </div>
-                <div className="flex justify-between text-slate-400">
-                  <span>Lực đẩy sử dụng:</span>
-                  <strong className="text-amber-300">{shipStats.totalThrust.toLocaleString()} kN</strong>
-                </div>
-                <div className="flex justify-between text-slate-400">
-                  <span>Tiến độ bản đồ Màn {currentLevel}:</span>
-                  <strong className="text-cyan-400">{Math.round(progressRatio * 100)}%</strong>
+                <div className="pt-2 border-t border-slate-800/80 space-y-1">
+                  <div className="text-slate-400 font-sans font-semibold">Bộ phận bị hư hỏng:</div>
+                  {damagedPartsSummary.length === 0 ? (
+                    <div className="text-slate-500 font-sans">Không có hư hỏng bộ phận (cạn nhiên liệu)</div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5 font-sans">
+                      {damagedPartsSummary.map(item => (
+                        <span
+                          key={item.key}
+                          className="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700 text-[11px] text-amber-300"
+                        >
+                          {item.label}: {item.hp}%
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -2646,18 +3471,18 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
                   className="w-full py-3 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold text-xs rounded-xl shadow-lg shadow-cyan-600/30 flex items-center justify-center gap-2 transition-all cursor-pointer"
                 >
                   <RefreshCcw className="w-4 h-4" />
-                  Chơi Lại Ngay
+                  CHƠI LẠI
                 </button>
                 <button
                   onClick={handleReviveGame}
-                  className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 transition-all cursor-pointer"
                 >
                   <Heart className="w-4 h-4" />
-                  Hồi Sinh (Nạp 65% Nhiên Liệu)
+                  Hồi Sinh (Sửa Tàu &amp; Nạp 65% Nhiên Liệu)
                 </button>
                 <button
                   onClick={onReturnToVAB}
-                  className="w-full py-3 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer"
                 >
                   <Home className="w-4 h-4" />
                   Thoát Về Xưởng Lắp Ráp
@@ -2677,14 +3502,27 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
 
               <div className="space-y-1.5">
                 <h3 className="text-xl font-bold text-white">
-                  {chestOpened ? 'Phần Thưởng Rương Kho Báu' : `Hoàn Thành Chặng Màn ${currentLevel}!`}
+                  {chestOpened
+                    ? `Chiến Thắng ${activePlanet.name}!`
+                    : `Hoàn Thành ${activePlanet.name} (Màn ${currentLevel})!`}
                 </h3>
                 <p className="text-xs text-emerald-400">
                   {chestOpened
                     ? 'Phần thưởng đã được chuyển trực tiếp vào kho của bạn!'
-                    : 'Bạn đã tiêu diệt Boss và nhận được 1 Rương Kho Báu Vũ Trụ.'}
+                    : `Bạn đã đánh bại ${activePlanet.bossName || 'Boss'} và nhận 1 Rương Kho Báu Vũ Trụ.`}
                 </p>
               </div>
+
+              {(unlockedNextPlanetName || finalStageCleared) && (
+                <div className="w-full bg-emerald-950/70 border border-emerald-400/50 rounded-xl px-4 py-2.5 flex items-center justify-center gap-2 text-xs font-bold text-emerald-200">
+                  <Unlock className="w-4 h-4 text-emerald-300 shrink-0" />
+                  <span>
+                    {finalStageCleared
+                      ? 'Chúc mừng! Bạn đã chinh phục toàn bộ 8 Hành Tinh!'
+                      : `Đã mở khóa hành tinh tiếp theo: ${unlockedNextPlanetName}!`}
+                  </span>
+                </div>
+              )}
 
               <div className="w-full bg-slate-950/80 px-4 py-2.5 rounded-xl border border-slate-800 grid grid-cols-3 gap-2 text-[11px] font-mono">
                 <div>
@@ -2748,18 +3586,20 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
                   </div>
 
                   <div className="flex flex-col gap-2.5 w-full">
-                    <button
-                      onClick={handleNextLevel}
-                      className="w-full py-3 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold text-xs rounded-xl shadow-lg transition-all cursor-pointer"
-                    >
-                      Tiếp Tục Màn {currentLevel + 1}
-                    </button>
+                    {getNextPlanetId(currentPlanetId) && (
+                      <button
+                        onClick={handleNextLevel}
+                        className="w-full py-3 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold text-xs rounded-xl shadow-lg transition-all cursor-pointer"
+                      >
+                        Tiếp Tục: {getPlanetById(getNextPlanetId(currentPlanetId)!).name}
+                      </button>
+                    )}
                     <button
                       onClick={handleRestartGame}
                       className="w-full py-2.5 bg-indigo-600/80 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer"
                     >
                       <RefreshCcw className="w-3.5 h-3.5" />
-                      Chơi Lại Từ Màn 1
+                      Chơi Lại {activePlanet.name}
                     </button>
                     <button
                       onClick={onReturnToVAB}

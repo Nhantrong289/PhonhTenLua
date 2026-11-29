@@ -147,7 +147,7 @@ export const UIOverlay: React.FC<UIOverlayProps> = ({
               {[
                 { id: 'nose_standard', name: 'Đầu Tên Lửa Tiêu Chuẩn', desc: 'Chóp nón khí động học chuẩn.' },
                 { id: 'nose_aerodynamic', name: 'Đầu Tên Lửa Siêu Thanh', desc: 'Thuôn nhọn giảm lực cản tối đa.' },
-                { id: 'nose_heavy', name: 'Khoang Chỉ Huy Bọc Giáp', desc: 'Chịu nhiệt cực tốt khi hồi quyển.' }
+                { id: 'nose_heavy', name: 'Khoang Chỉ Huy Chịu Nhiệt', desc: 'Chịu nhiệt cực tốt khi hồi quyển.' }
               ].map(item => (
                 <div 
                   key={item.id}

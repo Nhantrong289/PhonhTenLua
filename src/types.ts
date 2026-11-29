@@ -124,13 +124,18 @@ export interface GridPartItem {
   thrustBonus: number;
   fuelCapacity: number;
   stabilityBonus: number;
-  hpBonus: number;
+  structureBonus: number;
   speedBonus: number;
   bombDamageBonus: number;
   description: string;
 }
 
+export type RocketSubsystem = 'body' | 'engine' | 'fuel' | 'wing' | 'cockpit';
+
+export type PartHealthMap = Record<RocketSubsystem, number>;
+
 export interface ShipUpgrades {
+  /** Legacy field preserved solely for Firestore rule compatibility; unused in gameplay */
   armorLevel: number;
   engineLevel: number;
   bombLevel: number;
@@ -156,12 +161,21 @@ export interface ComputedShipStats {
   twr: number;
   flyabilityScore: number;
   flyabilityLabel: string;
-  maxHp: number;
   maneuverSpeed: number;
   bombDamage: number;
   goldMultiplier: number;
   readiness: ShipReadinessCheck;
 }
+
+export type PlanetStageId =
+  | 'mercury'
+  | 'venus'
+  | 'earth'
+  | 'mars'
+  | 'jupiter'
+  | 'saturn'
+  | 'uranus'
+  | 'neptune';
 
 export interface PlanetInfo {
   id: string;
@@ -183,6 +197,15 @@ export interface PlanetInfo {
   unlockAltitude: number;
   exploreRewardGold: number;
   summary: string;
+  stageOrder?: number;
+  bossName?: string;
+  bossTitle?: string;
+  bossDifficulty?: string;
+  bossMaxHp?: number;
+  bossSkills?: string;
+  environmentDesc?: string;
+  stageGoalAltitude?: number;
+  skyColors?: [string, string, string];
 }
 
 export interface GameMission {
@@ -204,3 +227,4 @@ export interface MissionProgressSnapshot {
   flightsCompleted: number;
   exploredPlanetCount: number;
 }
+

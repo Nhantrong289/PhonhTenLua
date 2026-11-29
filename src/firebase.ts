@@ -110,6 +110,9 @@ export interface UserSaveData {
   bestThrust?: number;
   flightsCompleted?: number;
   launchedSuccessfully?: boolean;
+  unlockedPlanetIds?: string[];
+  completedPlanetIds?: string[];
+  selectedPlanetId?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -126,6 +129,9 @@ export interface SaveProfilePayload {
   bestThrust: number;
   flightsCompleted: number;
   launchedSuccessfully: boolean;
+  unlockedPlanetIds: string[];
+  completedPlanetIds: string[];
+  selectedPlanetId: string;
 }
 
 export interface LeaderboardEntry {
@@ -236,7 +242,10 @@ function buildSanitizedProfileBody(payload: SaveProfilePayload) {
     bestAltitude: Math.min(100000000, Math.max(0, Math.round(payload.bestAltitude))),
     bestThrust: Math.min(10000000, Math.max(0, Math.round(payload.bestThrust))),
     flightsCompleted: Math.min(1000000, Math.max(0, Math.floor(payload.flightsCompleted))),
-    launchedSuccessfully: Boolean(payload.launchedSuccessfully)
+    launchedSuccessfully: Boolean(payload.launchedSuccessfully),
+    unlockedPlanetIds: Array.from(new Set(['mercury', ...payload.unlockedPlanetIds])).slice(0, 8),
+    completedPlanetIds: Array.from(new Set(payload.completedPlanetIds)).slice(0, 8),
+    selectedPlanetId: (payload.selectedPlanetId || 'mercury').slice(0, 32)
   };
 }
 

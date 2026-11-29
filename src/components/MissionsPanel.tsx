@@ -98,7 +98,7 @@ export const MissionsPanel: React.FC<MissionsPanelProps> = ({
           <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-3.5">
             <div className="text-slate-400">Hành tinh khám phá</div>
             <div className="text-base font-bold font-mono tabular-nums text-cyan-400 mt-1">
-              {snapshot.exploredPlanetCount}/7 thiên thể
+              {snapshot.exploredPlanetCount}/9 thiên thể
             </div>
           </div>
         </div>

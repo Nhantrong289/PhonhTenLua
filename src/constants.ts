@@ -22,7 +22,7 @@ export const PART_DEFINITIONS: Record<string, PartDefinition> = {
   },
   nose_heavy: {
     id: 'nose_heavy',
-    name: 'Khoang Chỉ Huy Bọc Giáp',
+    name: 'Khoang Chỉ Huy Chịu Nhiệt',
     category: 'command',
     mass: 1.4,
     cost: 2500,

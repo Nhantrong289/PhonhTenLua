@@ -8,7 +8,6 @@ import {
   Coins,
   Trophy,
   Lock,
-  Shield,
   Zap,
   Bomb,
   ArrowUpCircle,
@@ -37,14 +36,14 @@ import {
 import { GRID_PART_CATALOG, getUpgradeCost, computeShipStats } from '../partCatalog';
 import { SolarSystemMap } from './SolarSystemMap';
 import { MissionsPanel } from './MissionsPanel';
-import { GAME_MISSIONS, isMissionConditionMet } from '../solarAndMissions';
+import { GAME_MISSIONS, isMissionConditionMet, getPlanetById } from '../solarAndMissions';
 
 export type { GridPartItem };
 
 interface VABGridBuilderProps {
   gridState: Record<string, GridPartItem | null>;
   setGridState: React.Dispatch<React.SetStateAction<Record<string, GridPartItem | null>>>;
-  onLaunch: () => void;
+  onLaunch: (overridePlanetId?: string) => void;
   gold: number;
   setGold: React.Dispatch<React.SetStateAction<number>>;
   trophies: number;
@@ -60,6 +59,10 @@ interface VABGridBuilderProps {
   claimedMissionIds: string[];
   onClaimMission: (mission: GameMission) => void;
   missionSnapshot: MissionProgressSnapshot;
+  unlockedPlanetIds: string[];
+  completedPlanetIds: string[];
+  selectedPlanetId: string;
+  onSelectPlanetStage: (planetId: string) => void;
 }
 
 export const renderPartVectorSvg = (shapeType: string, color: string) => {
@@ -294,7 +297,11 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
   onExplorePlanet,
   claimedMissionIds,
   onClaimMission,
-  missionSnapshot
+  missionSnapshot,
+  unlockedPlanetIds,
+  completedPlanetIds,
+  selectedPlanetId,
+  onSelectPlanetStage
 }) => {
   const [workspaceView, setWorkspaceView] = useState<'vab' | 'map' | 'missions'>('vab');
   const [sidebarMode, setSidebarMode] = useState<'parts' | 'upgrades'>('parts');
@@ -480,7 +487,14 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
     setPlacedOrder(['3-4', '4-4', '5-4', '6-4', '6-3', '6-5', '7-4']);
   };
 
-  const handleTryLaunch = () => {
+  const activePlanet = getPlanetById(selectedPlanetId);
+
+  const handleTryLaunch = (overridePlanetId?: string) => {
+    const targetId = overridePlanetId || selectedPlanetId;
+    if (!unlockedPlanetIds.includes(targetId)) return;
+    if (overridePlanetId) {
+      onSelectPlanetStage(overridePlanetId);
+    }
     if (!stats.readiness.isReadyToLaunch) {
       setLaunchWarning(
         `Chưa đủ điều kiện phóng! Cần bổ sung: ${stats.readiness.missingRequired.join(', ')}.`
@@ -489,7 +503,7 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
       return;
     }
     setLaunchWarning(null);
-    onLaunch();
+    onLaunch(targetId);
   };
 
   const upgradeItems: {
@@ -500,14 +514,6 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
     icon: React.ReactNode;
     bonusLabel: (lv: number) => string;
   }[] = [
-    {
-      key: 'armorLevel',
-      title: 'Giáp Thân Tàu',
-      desc: 'Tăng số lần chịu sát thương từ thiên thạch & đạn Boss.',
-      baseCost: 1200,
-      icon: <Shield className="w-4 h-4 text-cyan-400" />,
-      bonusLabel: (lv) => `+${lv - 1} Máu tối đa`
-    },
     {
       key: 'engineLevel',
       title: 'Động Cơ Phản Lực',
@@ -645,15 +651,16 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
 
           <button
             type="button"
-            onClick={handleTryLaunch}
+            onClick={() => handleTryLaunch()}
             className={`px-4 py-2 font-bold text-xs rounded-xl shadow-lg flex items-center gap-1.5 transition-all active:scale-95 whitespace-nowrap shrink-0 cursor-pointer ${
               stats.readiness.isReadyToLaunch
                 ? 'bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white shadow-blue-600/30'
                 : 'bg-slate-800 border border-amber-500/40 text-amber-300 hover:bg-slate-700'
             }`}
+            title={`Xuất kích đến ${activePlanet.name}`}
           >
             <Play className="w-3.5 h-3.5 fill-current" />
-            <span>Phóng Tên Lửa</span>
+            <span>Phóng · {activePlanet.name}</span>
           </button>
         </div>
       </header>
@@ -663,8 +670,13 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
         {workspaceView === 'map' ? (
           <SolarSystemMap
             exploredPlanetIds={exploredPlanetIds}
+            unlockedPlanetIds={unlockedPlanetIds}
+            completedPlanetIds={completedPlanetIds}
+            selectedPlanetId={selectedPlanetId}
             bestAltitude={missionSnapshot.bestAltitude}
+            isShipReady={stats.readiness.isReadyToLaunch}
             onExplorePlanet={onExplorePlanet}
+            onSelectAndPlayPlanet={(planetId) => handleTryLaunch(planetId)}
           />
         ) : workspaceView === 'missions' ? (
           <MissionsPanel

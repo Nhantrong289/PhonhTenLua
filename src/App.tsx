@@ -11,6 +11,7 @@ import {
 } from './types';
 import { DEFAULT_PRESET_STAGES } from './constants';
 import { GRID_PART_CATALOG, DEFAULT_OWNED_PART_IDS, computeShipStats } from './partCatalog';
+import { getNextPlanetId, getPlanetById, PLANET_UNLOCK_ORDER } from './solarAndMissions';
 import {
   auth,
   signInWithGooglePopup,
@@ -84,6 +85,9 @@ function CosmoCraftApp() {
   const [bestThrust, setBestThrust] = useState<number>(0);
   const [flightsCompleted, setFlightsCompleted] = useState<number>(0);
   const [launchedSuccessfully, setLaunchedSuccessfully] = useState<boolean>(false);
+  const [unlockedPlanetIds, setUnlockedPlanetIds] = useState<string[]>(['mercury']);
+  const [completedPlanetIds, setCompletedPlanetIds] = useState<string[]>([]);
+  const [selectedPlanetId, setSelectedPlanetId] = useState<string>('mercury');
 
   // Firebase Auth & Cloud Sync State
   const [authReady, setAuthReady] = useState<boolean>(false);
@@ -151,6 +155,17 @@ function CosmoCraftApp() {
           setBestThrust(saved.bestThrust || 0);
           setFlightsCompleted(saved.flightsCompleted || 0);
           setLaunchedSuccessfully(Boolean(saved.launchedSuccessfully));
+          const safeUnlocked = Array.from(
+            new Set(['mercury', ...(saved.unlockedPlanetIds || [])])
+          ).filter(id => PLANET_UNLOCK_ORDER.includes(id as any));
+          setUnlockedPlanetIds(safeUnlocked.length > 0 ? safeUnlocked : ['mercury']);
+          setCompletedPlanetIds(
+            (saved.completedPlanetIds || []).filter(id => PLANET_UNLOCK_ORDER.includes(id as any))
+          );
+          const candidateSelected = saved.selectedPlanetId || 'mercury';
+          setSelectedPlanetId(
+            safeUnlocked.includes(candidateSelected) ? candidateSelected : 'mercury'
+          );
           setNeedsRegistration(false);
           setProfileLoaded(true);
         } else {
@@ -189,11 +204,14 @@ function CosmoCraftApp() {
         bestAltitude,
         bestThrust,
         flightsCompleted,
-        launchedSuccessfully
+        launchedSuccessfully,
+        unlockedPlanetIds,
+        completedPlanetIds,
+        selectedPlanetId
       }).catch(err => {
         setSyncError(err instanceof Error ? err.message : 'Không thể đồng bộ dữ liệu.');
       });
-    }, 900);
+    }, 350);
 
     return () => clearTimeout(timer);
   }, [
@@ -211,7 +229,10 @@ function CosmoCraftApp() {
     bestAltitude,
     bestThrust,
     flightsCompleted,
-    launchedSuccessfully
+    launchedSuccessfully,
+    unlockedPlanetIds,
+    completedPlanetIds,
+    selectedPlanetId
   ]);
 
   const handleGoogleSignIn = async () => {
@@ -242,7 +263,10 @@ function CosmoCraftApp() {
         bestAltitude,
         bestThrust,
         flightsCompleted,
-        launchedSuccessfully
+        launchedSuccessfully,
+        unlockedPlanetIds,
+        completedPlanetIds,
+        selectedPlanetId
       });
       setPilotName(profile.displayName);
       setNeedsRegistration(false);
@@ -282,7 +306,10 @@ function CosmoCraftApp() {
         bestAltitude,
         bestThrust,
         flightsCompleted,
-        launchedSuccessfully
+        launchedSuccessfully,
+        unlockedPlanetIds,
+        completedPlanetIds,
+        selectedPlanetId
       });
       setPilotName(created.displayName);
       setNeedsRegistration(false);
@@ -311,7 +338,10 @@ function CosmoCraftApp() {
         bestAltitude,
         bestThrust,
         flightsCompleted,
-        launchedSuccessfully
+        launchedSuccessfully,
+        unlockedPlanetIds,
+        completedPlanetIds,
+        selectedPlanetId
       });
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Cập nhật tên thất bại.');
@@ -336,7 +366,10 @@ function CosmoCraftApp() {
         bestAltitude,
         bestThrust,
         flightsCompleted,
-        launchedSuccessfully
+        launchedSuccessfully,
+        unlockedPlanetIds,
+        completedPlanetIds,
+        selectedPlanetId
       });
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Lưu dữ liệu thất bại.');
@@ -364,6 +397,9 @@ function CosmoCraftApp() {
     setBestThrust(0);
     setFlightsCompleted(0);
     setLaunchedSuccessfully(false);
+    setUnlockedPlanetIds(['mercury']);
+    setCompletedPlanetIds([]);
+    setSelectedPlanetId('mercury');
     setGridState(buildDefaultGrid());
   };
 
@@ -407,8 +443,22 @@ function CosmoCraftApp() {
     }
   };
 
-  const handleLaunch = () => {
+  const handleCompletePlanetStage = (planetId: string) => {
+    const nextId = getNextPlanetId(planetId);
+    setUnlockedPlanetIds(prev => {
+      if (!nextId || prev.includes(nextId)) return prev;
+      return [...prev, nextId];
+    });
+    setCompletedPlanetIds(prev => (prev.includes(planetId) ? prev : [...prev, planetId]));
+  };
+
+  const handleLaunch = (overridePlanetId?: string) => {
+    const targetId = overridePlanetId || selectedPlanetId;
+    if (!unlockedPlanetIds.includes(targetId)) return;
     if (!shipStats.readiness.isReadyToLaunch) return;
+    if (targetId !== selectedPlanetId) {
+      setSelectedPlanetId(targetId);
+    }
     const fuelTons = Math.max(8, shipStats.totalFuel);
     setLaunchedSuccessfully(true);
     setBestThrust(prev => Math.max(prev, shipStats.totalThrust));
@@ -437,9 +487,16 @@ function CosmoCraftApp() {
     setActiveTab('flight');
   };
 
+  const handleSelectPlanetStage = (planetId: string) => {
+    if (!unlockedPlanetIds.includes(planetId)) return;
+    setSelectedPlanetId(planetId);
+  };
+
   const handleReset = () => {
     setActiveTab('vab');
   };
+
+  const activePlanet = getPlanetById(selectedPlanetId);
 
   const isAuthenticatedAndReady = Boolean(user && profileLoaded && !needsRegistration);
 
@@ -518,6 +575,10 @@ function CosmoCraftApp() {
           claimedMissionIds={claimedMissionIds}
           onClaimMission={handleClaimMission}
           missionSnapshot={missionSnapshot}
+          unlockedPlanetIds={unlockedPlanetIds}
+          completedPlanetIds={completedPlanetIds}
+          selectedPlanetId={activePlanet.id}
+          onSelectPlanetStage={handleSelectPlanetStage}
         />
       ) : (
         <FlightGame2D
@@ -534,6 +595,9 @@ function CosmoCraftApp() {
           ownedPartIds={ownedPartIds}
           setOwnedPartIds={setOwnedPartIds}
           upgrades={upgrades}
+          initialPlanetId={activePlanet.id}
+          onSelectPlanetStage={handleSelectPlanetStage}
+          onCompletePlanetStage={handleCompletePlanetStage}
           onReturnToVAB={handleReset}
           onUpdateFlightMetrics={handleUpdateFlightMetrics}
         />

@@ -62,6 +62,20 @@
           "type": "boolean",
           "description": "Đã từng phóng tên lửa thành công hay chưa."
         },
+        "unlockedPlanetIds": {
+          "type": "array",
+          "description": "Danh sách mã hành tinh đã mở khóa theo thứ tự Sao Thủy đến Sao Hải Vương."
+        },
+        "completedPlanetIds": {
+          "type": "array",
+          "description": "Danh sách mã hành tinh đã đánh bại Boss."
+        },
+        "selectedPlanetId": {
+          "type": "string",
+          "description": "Hành tinh đang chọn để xuất kích.",
+          "minLength": 1,
+          "maxLength": 32
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
