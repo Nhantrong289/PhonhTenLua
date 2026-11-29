@@ -21,8 +21,19 @@ import {
   formatFirebaseAuthError,
   loadUserProfile,
   createUserProfile,
-  saveUserProfile
+  saveUserProfile,
+  UserSaveData,
+  SaveProfilePayload
 } from './firebase';
+import {
+  LocalProfileData,
+  getActiveLocalSession,
+  hasLocalAccount,
+  registerLocalAccount,
+  saveLocalAccountProfile,
+  signInLocalAccount,
+  signOutLocalAccount
+} from './localAccounts';
 import { VABGridBuilder } from './components/VABGridBuilder';
 import { FlightGame2D } from './components/FlightGame2D';
 import { AccountModal } from './components/AccountModal';
@@ -89,9 +100,10 @@ function CosmoCraftApp() {
   const [completedPlanetIds, setCompletedPlanetIds] = useState<string[]>([]);
   const [selectedPlanetId, setSelectedPlanetId] = useState<string>('mercury');
 
-  // Firebase Auth & Cloud Sync State
+  // Auth & Sync State (Firebase Cloud or Local Normal Account)
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [user, setUser] = useState<User | null>(null);
+  const [localAccount, setLocalAccount] = useState<LocalProfileData | null>(null);
   const [pilotName, setPilotName] = useState<string>('');
   const [profileLoaded, setProfileLoaded] = useState<boolean>(false);
   const [needsRegistration, setNeedsRegistration] = useState<boolean>(false);
@@ -99,6 +111,74 @@ function CosmoCraftApp() {
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const skipNextAutoSaveRef = useRef<boolean>(false);
+
+  const buildSavePayload = (): SaveProfilePayload => ({
+    gold,
+    trophies,
+    ownedPartIds,
+    upgrades,
+    gridState,
+    claimedMissionIds,
+    exploredPlanetIds,
+    bestAltitude,
+    bestThrust,
+    flightsCompleted,
+    launchedSuccessfully,
+    unlockedPlanetIds,
+    completedPlanetIds,
+    selectedPlanetId
+  });
+
+  const applyLoadedProfile = (saved: UserSaveData) => {
+    skipNextAutoSaveRef.current = true;
+    setPilotName(saved.displayName);
+    setGold(saved.gold);
+    setTrophies(saved.trophies);
+    setOwnedPartIds(
+      Array.from(new Set([...DEFAULT_OWNED_PART_IDS, ...(saved.ownedPartIds || [])]))
+    );
+    if (saved.upgrades) setUpgrades(saved.upgrades);
+    if (saved.gridLayout) setGridState(hydrateGridFromLayout(saved.gridLayout));
+    setClaimedMissionIds(saved.claimedMissionIds || []);
+    setExploredPlanetIds(saved.exploredPlanetIds || []);
+    setBestAltitude(saved.bestAltitude || 0);
+    setBestThrust(saved.bestThrust || 0);
+    setFlightsCompleted(saved.flightsCompleted || 0);
+    setLaunchedSuccessfully(Boolean(saved.launchedSuccessfully));
+    const safeUnlocked = Array.from(
+      new Set(['mercury', ...(saved.unlockedPlanetIds || [])])
+    ).filter(id => PLANET_UNLOCK_ORDER.includes(id as any));
+    setUnlockedPlanetIds(safeUnlocked.length > 0 ? safeUnlocked : ['mercury']);
+    setCompletedPlanetIds(
+      (saved.completedPlanetIds || []).filter(id => PLANET_UNLOCK_ORDER.includes(id as any))
+    );
+    const candidateSelected = saved.selectedPlanetId || 'mercury';
+    setSelectedPlanetId(
+      safeUnlocked.includes(candidateSelected) ? candidateSelected : 'mercury'
+    );
+  };
+
+  const resetProgressToDefaults = () => {
+    setGold(15000);
+    setTrophies(0);
+    setOwnedPartIds(DEFAULT_OWNED_PART_IDS);
+    setUpgrades({
+      armorLevel: 1,
+      engineLevel: 1,
+      bombLevel: 1,
+      goldLevel: 1
+    });
+    setClaimedMissionIds([]);
+    setExploredPlanetIds([]);
+    setBestAltitude(0);
+    setBestThrust(0);
+    setFlightsCompleted(0);
+    setLaunchedSuccessfully(false);
+    setUnlockedPlanetIds(['mercury']);
+    setCompletedPlanetIds([]);
+    setSelectedPlanetId('mercury');
+    setGridState(buildDefaultGrid());
+  };
 
   const [telemetry, setTelemetry] = useState<FlightTelemetry>({
     altitude: 0,
@@ -123,49 +203,35 @@ function CosmoCraftApp() {
     status: 'ground'
   });
 
-  // Listen to Firebase Auth state
+  // Listen to Firebase Auth state + hydrate normal local accounts when offline/unlinked
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async currentUser => {
       setUser(currentUser);
       setSyncError(null);
       if (!currentUser) {
-        setProfileLoaded(false);
-        setNeedsRegistration(false);
-        setPilotName('');
+        const activeLocal = getActiveLocalSession();
+        if (activeLocal) {
+          setLocalAccount(activeLocal);
+          applyLoadedProfile(activeLocal);
+          setNeedsRegistration(false);
+          setProfileLoaded(true);
+        } else {
+          setLocalAccount(null);
+          setProfileLoaded(false);
+          setNeedsRegistration(false);
+          setPilotName('');
+        }
         setAuthReady(true);
         return;
       }
 
+      signOutLocalAccount();
+      setLocalAccount(null);
       setIsSyncing(true);
       try {
         const saved = await loadUserProfile(currentUser.uid);
         if (saved) {
-          skipNextAutoSaveRef.current = true;
-          setPilotName(saved.displayName);
-          setGold(saved.gold);
-          setTrophies(saved.trophies);
-          setOwnedPartIds(
-            Array.from(new Set([...DEFAULT_OWNED_PART_IDS, ...(saved.ownedPartIds || [])]))
-          );
-          if (saved.upgrades) setUpgrades(saved.upgrades);
-          if (saved.gridLayout) setGridState(hydrateGridFromLayout(saved.gridLayout));
-          setClaimedMissionIds(saved.claimedMissionIds || []);
-          setExploredPlanetIds(saved.exploredPlanetIds || []);
-          setBestAltitude(saved.bestAltitude || 0);
-          setBestThrust(saved.bestThrust || 0);
-          setFlightsCompleted(saved.flightsCompleted || 0);
-          setLaunchedSuccessfully(Boolean(saved.launchedSuccessfully));
-          const safeUnlocked = Array.from(
-            new Set(['mercury', ...(saved.unlockedPlanetIds || [])])
-          ).filter(id => PLANET_UNLOCK_ORDER.includes(id as any));
-          setUnlockedPlanetIds(safeUnlocked.length > 0 ? safeUnlocked : ['mercury']);
-          setCompletedPlanetIds(
-            (saved.completedPlanetIds || []).filter(id => PLANET_UNLOCK_ORDER.includes(id as any))
-          );
-          const candidateSelected = saved.selectedPlanetId || 'mercury';
-          setSelectedPlanetId(
-            safeUnlocked.includes(candidateSelected) ? candidateSelected : 'mercury'
-          );
+          applyLoadedProfile(saved);
           setNeedsRegistration(false);
           setProfileLoaded(true);
         } else {
@@ -184,38 +250,32 @@ function CosmoCraftApp() {
     return () => unsub();
   }, []);
 
-  // Auto-sync progress to Firestore when signed in & profile created
+  // Auto-sync progress to Firestore or local account storage
   useEffect(() => {
-    if (!user || !profileLoaded || needsRegistration) return;
+    const hasCloudSession = Boolean(user && profileLoaded && !needsRegistration);
+    const hasLocalSession = Boolean(!user && localAccount);
+    if (!hasCloudSession && !hasLocalSession) return;
+
     if (skipNextAutoSaveRef.current) {
       skipNextAutoSaveRef.current = false;
       return;
     }
 
     const timer = setTimeout(() => {
-      saveUserProfile(user.uid, pilotName, {
-        gold,
-        trophies,
-        ownedPartIds,
-        upgrades,
-        gridState,
-        claimedMissionIds,
-        exploredPlanetIds,
-        bestAltitude,
-        bestThrust,
-        flightsCompleted,
-        launchedSuccessfully,
-        unlockedPlanetIds,
-        completedPlanetIds,
-        selectedPlanetId
-      }).catch(err => {
-        setSyncError(err instanceof Error ? err.message : 'Không thể đồng bộ dữ liệu.');
-      });
+      const payload = buildSavePayload();
+      if (user && profileLoaded && !needsRegistration) {
+        saveUserProfile(user.uid, pilotName, payload).catch(err => {
+          setSyncError(err instanceof Error ? err.message : 'Không thể đồng bộ dữ liệu.');
+        });
+      } else if (localAccount) {
+        saveLocalAccountProfile(localAccount.username, pilotName, payload);
+      }
     }, 350);
 
     return () => clearTimeout(timer);
   }, [
     user,
+    localAccount,
     profileLoaded,
     needsRegistration,
     pilotName,
@@ -247,44 +307,81 @@ function CosmoCraftApp() {
     }
   };
 
-  const handleEmailRegister = async (email: string, password: string, name: string) => {
+  const handleNormalRegister = async (identifier: string, password: string, name: string) => {
     setIsSyncing(true);
     setSyncError(null);
+    const trimmedId = identifier.trim();
+    const payload = buildSavePayload();
     try {
-      const createdUser = await registerWithEmail(email, password, name);
-      const profile = await createUserProfile(createdUser.uid, name, {
-        gold,
-        trophies,
-        ownedPartIds,
-        upgrades,
-        gridState,
-        claimedMissionIds,
-        exploredPlanetIds,
-        bestAltitude,
-        bestThrust,
-        flightsCompleted,
-        launchedSuccessfully,
-        unlockedPlanetIds,
-        completedPlanetIds,
-        selectedPlanetId
-      });
-      setPilotName(profile.displayName);
-      setNeedsRegistration(false);
-      setProfileLoaded(true);
+      if (!trimmedId.includes('@')) {
+        const createdLocal = await registerLocalAccount(trimmedId, password, name, payload);
+        setLocalAccount(createdLocal);
+        applyLoadedProfile(createdLocal);
+        setNeedsRegistration(false);
+        setProfileLoaded(true);
+        setAccountModalOpen(false);
+        return;
+      }
+
+      try {
+        const createdUser = await registerWithEmail(trimmedId, password, name);
+        const profile = await createUserProfile(createdUser.uid, name, payload);
+        setPilotName(profile.displayName);
+        setNeedsRegistration(false);
+        setProfileLoaded(true);
+        setAccountModalOpen(false);
+      } catch (err) {
+        const code = (err as { code?: string })?.code || '';
+        if (code === 'auth/operation-not-allowed') {
+          const createdLocal = await registerLocalAccount(trimmedId, password, name, payload);
+          setLocalAccount(createdLocal);
+          applyLoadedProfile(createdLocal);
+          setNeedsRegistration(false);
+          setProfileLoaded(true);
+          setAccountModalOpen(false);
+        } else {
+          throw err;
+        }
+      }
     } catch (err) {
-      setSyncError(formatFirebaseAuthError(err));
+      setSyncError(
+        err instanceof Error && !('code' in (err as object))
+          ? err.message
+          : formatFirebaseAuthError(err)
+      );
     } finally {
       setIsSyncing(false);
     }
   };
 
-  const handleEmailSignIn = async (email: string, password: string) => {
+  const handleNormalSignIn = async (identifier: string, password: string) => {
     setIsSyncing(true);
     setSyncError(null);
+    const trimmedId = identifier.trim();
     try {
-      await signInWithEmail(email, password);
+      if (hasLocalAccount(trimmedId)) {
+        const signedLocal = await signInLocalAccount(trimmedId, password);
+        setLocalAccount(signedLocal);
+        applyLoadedProfile(signedLocal);
+        setNeedsRegistration(false);
+        setProfileLoaded(true);
+        setAccountModalOpen(false);
+        return;
+      }
+
+      if (trimmedId.includes('@')) {
+        await signInWithEmail(trimmedId, password);
+        setAccountModalOpen(false);
+        return;
+      }
+
+      setSyncError('Không tìm thấy tài khoản này. Nếu chưa có, hãy chọn Tạo Tài Khoản Mới.');
     } catch (err) {
-      setSyncError(formatFirebaseAuthError(err));
+      setSyncError(
+        err instanceof Error && !('code' in (err as object))
+          ? err.message
+          : formatFirebaseAuthError(err)
+      );
     } finally {
       setIsSyncing(false);
     }
@@ -295,25 +392,11 @@ function CosmoCraftApp() {
     setIsSyncing(true);
     setSyncError(null);
     try {
-      const created = await createUserProfile(user.uid, name, {
-        gold,
-        trophies,
-        ownedPartIds,
-        upgrades,
-        gridState,
-        claimedMissionIds,
-        exploredPlanetIds,
-        bestAltitude,
-        bestThrust,
-        flightsCompleted,
-        launchedSuccessfully,
-        unlockedPlanetIds,
-        completedPlanetIds,
-        selectedPlanetId
-      });
+      const created = await createUserProfile(user.uid, name, buildSavePayload());
       setPilotName(created.displayName);
       setNeedsRegistration(false);
       setProfileLoaded(true);
+      setAccountModalOpen(false);
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Tạo tài khoản thất bại.');
     } finally {
@@ -322,85 +405,58 @@ function CosmoCraftApp() {
   };
 
   const handleUpdatePilotName = async (name: string) => {
-    if (!user) return;
-    setPilotName(name);
-    setIsSyncing(true);
-    setSyncError(null);
-    try {
-      await saveUserProfile(user.uid, name, {
-        gold,
-        trophies,
-        ownedPartIds,
-        upgrades,
-        gridState,
-        claimedMissionIds,
-        exploredPlanetIds,
-        bestAltitude,
-        bestThrust,
-        flightsCompleted,
-        launchedSuccessfully,
-        unlockedPlanetIds,
-        completedPlanetIds,
-        selectedPlanetId
-      });
-    } catch (err) {
-      setSyncError(err instanceof Error ? err.message : 'Cập nhật tên thất bại.');
-    } finally {
-      setIsSyncing(false);
+    if (user) {
+      setPilotName(name);
+      setIsSyncing(true);
+      setSyncError(null);
+      try {
+        await saveUserProfile(user.uid, name, buildSavePayload());
+      } catch (err) {
+        setSyncError(err instanceof Error ? err.message : 'Cập nhật tên thất bại.');
+      } finally {
+        setIsSyncing(false);
+      }
+      return;
+    }
+
+    if (localAccount) {
+      setPilotName(name);
+      saveLocalAccountProfile(localAccount.username, name, buildSavePayload());
+      setLocalAccount(prev => (prev ? { ...prev, displayName: name } : prev));
     }
   };
 
   const handleManualSync = async () => {
-    if (!user || needsRegistration) return;
-    setIsSyncing(true);
-    setSyncError(null);
-    try {
-      await saveUserProfile(user.uid, pilotName, {
-        gold,
-        trophies,
-        ownedPartIds,
-        upgrades,
-        gridState,
-        claimedMissionIds,
-        exploredPlanetIds,
-        bestAltitude,
-        bestThrust,
-        flightsCompleted,
-        launchedSuccessfully,
-        unlockedPlanetIds,
-        completedPlanetIds,
-        selectedPlanetId
-      });
-    } catch (err) {
-      setSyncError(err instanceof Error ? err.message : 'Lưu dữ liệu thất bại.');
-    } finally {
-      setIsSyncing(false);
+    if (user && !needsRegistration) {
+      setIsSyncing(true);
+      setSyncError(null);
+      try {
+        await saveUserProfile(user.uid, pilotName, buildSavePayload());
+      } catch (err) {
+        setSyncError(err instanceof Error ? err.message : 'Lưu dữ liệu thất bại.');
+      } finally {
+        setIsSyncing(false);
+      }
+      return;
+    }
+
+    if (localAccount) {
+      saveLocalAccountProfile(localAccount.username, pilotName, buildSavePayload());
     }
   };
 
   const handleSignOut = async () => {
-    await signOutAccount();
+    if (user) {
+      await signOutAccount();
+    }
+    signOutLocalAccount();
+    setLocalAccount(null);
+    setProfileLoaded(false);
+    setNeedsRegistration(false);
+    setPilotName('');
     setAccountModalOpen(false);
     setActiveTab('vab');
-    setGold(15000);
-    setTrophies(0);
-    setOwnedPartIds(DEFAULT_OWNED_PART_IDS);
-    setUpgrades({
-      armorLevel: 1,
-      engineLevel: 1,
-      bombLevel: 1,
-      goldLevel: 1
-    });
-    setClaimedMissionIds([]);
-    setExploredPlanetIds([]);
-    setBestAltitude(0);
-    setBestThrust(0);
-    setFlightsCompleted(0);
-    setLaunchedSuccessfully(false);
-    setUnlockedPlanetIds(['mercury']);
-    setCompletedPlanetIds([]);
-    setSelectedPlanetId('mercury');
-    setGridState(buildDefaultGrid());
+    resetProgressToDefaults();
   };
 
   const shipStats = computeShipStats(gridState, upgrades);
@@ -498,7 +554,9 @@ function CosmoCraftApp() {
 
   const activePlanet = getPlanetById(selectedPlanetId);
 
-  const isAuthenticatedAndReady = Boolean(user && profileLoaded && !needsRegistration);
+  const isAuthenticatedAndReady = Boolean(
+    (user && profileLoaded && !needsRegistration) || localAccount
+  );
 
   if (!authReady) {
     return (
@@ -526,7 +584,7 @@ function CosmoCraftApp() {
             <h1 className="text-2xl font-extrabold tracking-tight text-white">CosmoCraft 2D</h1>
           </div>
           <p className="text-xs text-slate-300 max-w-sm">
-            Vui lòng đăng nhập hoặc tạo tài khoản bằng Gmail trước khi vào xưởng lắp ráp và xuất kích!
+            Tạo tài khoản thường (không cần Gmail) hoặc đăng nhập bằng Gmail để vào xưởng lắp ráp tên lửa!
           </p>
         </div>
 
@@ -535,6 +593,7 @@ function CosmoCraftApp() {
           onClose={() => {}}
           canClose={false}
           user={user}
+          localAccount={localAccount}
           pilotName={pilotName}
           needsRegistration={needsRegistration}
           isSyncing={isSyncing}
@@ -542,8 +601,8 @@ function CosmoCraftApp() {
           gold={gold}
           trophies={trophies}
           onGoogleSignIn={handleGoogleSignIn}
-          onEmailRegister={handleEmailRegister}
-          onEmailSignIn={handleEmailSignIn}
+          onNormalRegister={handleNormalRegister}
+          onNormalSignIn={handleNormalSignIn}
           onCreatePilotAccount={handleCreatePilotAccount}
           onUpdatePilotName={handleUpdatePilotName}
           onManualSync={handleManualSync}
@@ -568,6 +627,7 @@ function CosmoCraftApp() {
           upgrades={upgrades}
           setUpgrades={setUpgrades}
           user={user}
+          localAccount={localAccount}
           pilotName={pilotName}
           onOpenAccount={() => setAccountModalOpen(true)}
           exploredPlanetIds={exploredPlanetIds}
@@ -608,6 +668,7 @@ function CosmoCraftApp() {
         onClose={() => setAccountModalOpen(false)}
         canClose={true}
         user={user}
+        localAccount={localAccount}
         pilotName={pilotName}
         needsRegistration={needsRegistration}
         isSyncing={isSyncing}
@@ -615,8 +676,8 @@ function CosmoCraftApp() {
         gold={gold}
         trophies={trophies}
         onGoogleSignIn={handleGoogleSignIn}
-        onEmailRegister={handleEmailRegister}
-        onEmailSignIn={handleEmailSignIn}
+        onNormalRegister={handleNormalRegister}
+        onNormalSignIn={handleNormalSignIn}
         onCreatePilotAccount={handleCreatePilotAccount}
         onUpdatePilotName={handleUpdatePilotName}
         onManualSync={handleManualSync}

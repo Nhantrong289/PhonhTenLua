@@ -37,6 +37,7 @@ import { GRID_PART_CATALOG, getUpgradeCost, computeShipStats } from '../partCata
 import { SolarSystemMap } from './SolarSystemMap';
 import { MissionsPanel } from './MissionsPanel';
 import { GAME_MISSIONS, isMissionConditionMet, getPlanetById } from '../solarAndMissions';
+import { LocalProfileData } from '../localAccounts';
 
 export type { GridPartItem };
 
@@ -52,6 +53,7 @@ interface VABGridBuilderProps {
   upgrades: ShipUpgrades;
   setUpgrades: React.Dispatch<React.SetStateAction<ShipUpgrades>>;
   user: User | null;
+  localAccount?: LocalProfileData | null;
   pilotName: string;
   onOpenAccount: () => void;
   exploredPlanetIds: string[];
@@ -291,6 +293,7 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
   upgrades,
   setUpgrades,
   user,
+  localAccount = null,
   pilotName,
   onOpenAccount,
   exploredPlanetIds,
@@ -633,14 +636,16 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
             type="button"
             onClick={onOpenAccount}
             className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              user
+              user || localAccount
                 ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
                 : 'bg-cyan-500/15 border-cyan-500/40 text-cyan-200 hover:bg-cyan-500/25'
             }`}
           >
             {user ? <Cloud className="w-3.5 h-3.5" /> : <UserCircle2 className="w-3.5 h-3.5" />}
             <span className="hidden sm:inline max-w-[110px] truncate">
-              {user ? (pilotName || user.email || 'Tài Khoản') : 'Tài Khoản'}
+              {user || localAccount
+                ? pilotName || user?.email || localAccount?.username || 'Tài Khoản'
+                : 'Tài Khoản'}
             </span>
           </button>
 
