@@ -507,7 +507,7 @@ function CosmoCraftApp() {
           <Rocket className="w-7 h-7 text-white" />
         </div>
         <div className="text-sm font-semibold text-cyan-300">
-          Đang kết nối trạm điều khiển CosmoCraft 3D...
+          Đang kết nối trạm điều khiển CosmoCraft 2D...
         </div>
       </div>
     );
@@ -523,7 +523,7 @@ function CosmoCraftApp() {
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-cyan-600 to-blue-500 flex items-center justify-center shadow-lg shadow-cyan-500/30">
               <Rocket className="w-6 h-6 text-white" />
             </div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-white">CosmoCraft 3D</h1>
+            <h1 className="text-2xl font-extrabold tracking-tight text-white">CosmoCraft 2D</h1>
           </div>
           <p className="text-xs text-slate-300 max-w-sm">
             Vui lòng đăng nhập hoặc tạo tài khoản bằng Gmail trước khi vào xưởng lắp ráp và xuất kích!

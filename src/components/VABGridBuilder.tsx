@@ -557,28 +557,23 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
       onDragOver={(e) => e.preventDefault()}
       onDrop={handleDropOutsideGrid}
     >
-      {/* Top Sci-Fi Navigation Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b border-indigo-900/60 bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950/80 shrink-0">
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 flex items-center justify-center shadow-lg shadow-blue-500/25">
-            <Rocket className="w-5 h-5 text-white" />
+      {/* Compact Single-Row Navigation Header */}
+      <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-indigo-900/60 bg-slate-950/95 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 flex items-center justify-center shadow-md shadow-blue-500/20">
+            <Rocket className="w-4 h-4 text-white" />
           </div>
-          <div>
-            <div className="text-base sm:text-lg font-extrabold tracking-tight text-white whitespace-nowrap">
-              CosmoCraft 2D
-            </div>
-            <div className="text-[10px] text-cyan-400 hidden sm:block">
-              Mô Phỏng Lắp Ráp & Khám Phá Vũ Trụ
-            </div>
-          </div>
+          <span className="text-base font-extrabold tracking-tight text-white whitespace-nowrap">
+            CosmoCraft 2D
+          </span>
         </div>
 
         {/* Workspace Navigation Tabs */}
-        <nav className="flex items-center gap-1.5 bg-slate-950/90 p-1 rounded-xl border border-indigo-900/50 text-xs font-semibold">
+        <nav className="flex items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
           <button
             type="button"
             onClick={() => setWorkspaceView('vab')}
-            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0 ${
               workspaceView === 'vab'
                 ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow'
                 : 'text-slate-300 hover:text-white'
@@ -591,7 +586,7 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
           <button
             type="button"
             onClick={() => setWorkspaceView('map')}
-            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap ${
+            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0 ${
               workspaceView === 'map'
                 ? 'bg-gradient-to-r from-blue-600 to-purple-600 text-white shadow'
                 : 'text-slate-300 hover:text-white'
@@ -604,7 +599,7 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
           <button
             type="button"
             onClick={() => setWorkspaceView('missions')}
-            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap relative ${
+            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0 relative ${
               workspaceView === 'missions'
                 ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow'
                 : 'text-slate-300 hover:text-white'
@@ -621,8 +616,8 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
         </nav>
 
         {/* Economy, Account & Launch */}
-        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 ml-auto lg:ml-0">
-          <div className="flex items-center gap-2.5 font-mono tabular-nums text-xs text-slate-300 whitespace-nowrap bg-slate-950/70 border border-slate-800 px-3 py-1.5 rounded-xl">
+        <div className="flex items-center gap-2 shrink-0 ml-auto lg:ml-0">
+          <div className="flex items-center gap-2 font-mono tabular-nums text-xs text-slate-300 whitespace-nowrap bg-slate-900 border border-slate-800 px-2.5 py-1.5 rounded-lg">
             <span className="text-amber-400 flex items-center gap-1 font-semibold">
               <Coins className="w-3.5 h-3.5" />
               {gold.toLocaleString()}
@@ -637,14 +632,14 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
           <button
             type="button"
             onClick={onOpenAccount}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all active:scale-95 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
               user
                 ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
                 : 'bg-cyan-500/15 border-cyan-500/40 text-cyan-200 hover:bg-cyan-500/25'
             }`}
           >
             {user ? <Cloud className="w-3.5 h-3.5" /> : <UserCircle2 className="w-3.5 h-3.5" />}
-            <span className="hidden sm:inline">
+            <span className="hidden sm:inline max-w-[110px] truncate">
               {user ? (pilotName || user.email || 'Tài Khoản') : 'Tài Khoản'}
             </span>
           </button>
@@ -652,9 +647,9 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
           <button
             type="button"
             onClick={() => handleTryLaunch()}
-            className={`px-4 py-2 font-bold text-xs rounded-xl shadow-lg flex items-center gap-1.5 transition-all active:scale-95 whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`px-3.5 py-1.5 font-bold text-xs rounded-lg shadow-md flex items-center gap-1.5 transition-all active:scale-95 whitespace-nowrap shrink-0 cursor-pointer ${
               stats.readiness.isReadyToLaunch
-                ? 'bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white shadow-blue-600/30'
+                ? 'bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white shadow-blue-600/25'
                 : 'bg-slate-800 border border-amber-500/40 text-amber-300 hover:bg-slate-700'
             }`}
             title={`Xuất kích đến ${activePlanet.name}`}
@@ -685,33 +680,33 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
             onClaimMission={onClaimMission}
           />
         ) : (
-          /* VAB ASSEMBLY WORKSPACE (Responsive Desktop + Mobile) */
+          /* VAB ASSEMBLY WORKSPACE — Compact Side Panels & Wide Observation Area */
           <div className="w-full h-full flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
-            {/* Left Sidebar: 5 Part Categories & Upgrades */}
-            <aside className="w-full lg:w-84 bg-slate-900/90 border-b lg:border-b-0 lg:border-r border-indigo-900/50 p-4 flex flex-col gap-3 shrink-0 lg:h-full max-h-[52vh] lg:max-h-none">
-              <div className="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold shrink-0">
+            {/* Left Sidebar: Compact Parts & Upgrades Rail */}
+            <aside className="w-full lg:w-[272px] xl:w-[292px] bg-slate-900/90 border-b lg:border-b-0 lg:border-r border-indigo-900/40 p-2.5 flex flex-col gap-2 shrink-0 lg:h-full max-h-[44vh] lg:max-h-none">
+              <div className="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 text-[11px] font-semibold shrink-0">
                 <button
                   type="button"
                   onClick={() => setSidebarMode('parts')}
-                  className={`py-2 rounded-lg transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer ${
+                  className={`py-1.5 rounded-md transition-all active:scale-95 flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
                     sidebarMode === 'parts'
                       ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <Wrench className="w-3.5 h-3.5" />
-                  Kho Linh Kiện
+                  <Wrench className="w-3 h-3" />
+                  Linh Kiện
                 </button>
                 <button
                   type="button"
                   onClick={() => setSidebarMode('upgrades')}
-                  className={`py-2 rounded-lg transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer ${
+                  className={`py-1.5 rounded-md transition-all active:scale-95 flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
                     sidebarMode === 'upgrades'
                       ? 'bg-gradient-to-r from-amber-600 to-orange-600 text-white'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <ArrowUpCircle className="w-3.5 h-3.5" />
+                  <ArrowUpCircle className="w-3 h-3" />
                   Nâng Cấp
                 </button>
               </div>
@@ -719,13 +714,13 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
               {sidebarMode === 'parts' ? (
                 <>
                   {/* 5 Explicit Categories */}
-                  <div className="grid grid-cols-5 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-[10px] font-bold shrink-0">
+                  <div className="grid grid-cols-5 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 text-[10px] font-bold shrink-0">
                     {CATEGORY_TABS.map(tab => (
                       <button
                         type="button"
                         key={tab.key}
                         onClick={() => setActiveCategory(tab.key)}
-                        className={`py-1.5 px-1 rounded-lg transition-all active:scale-95 whitespace-nowrap cursor-pointer ${
+                        className={`py-1 px-0.5 rounded-md transition-all active:scale-95 whitespace-nowrap cursor-pointer ${
                           activeCategory === tab.key
                             ? 'bg-blue-600 text-white shadow'
                             : 'text-slate-400 hover:text-white'
@@ -736,8 +731,8 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
                     ))}
                   </div>
 
-                  {/* Parts List */}
-                  <div className="flex-1 overflow-y-auto space-y-2 pr-1 min-h-0">
+                  {/* Compact Parts List */}
+                  <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 min-h-0">
                     {GRID_PART_CATALOG.filter(p => p.category === activeCategory).map(part => {
                       const isOwned = ownedPartIds.includes(part.id);
                       const isSelected = isOwned && selectedPart.id === part.id;
@@ -757,37 +752,34 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
                             setHoverCell(null);
                           }}
                           onClick={() => setSelectedPart(part)}
-                          className={`p-2.5 rounded-2xl border transition-all flex flex-col gap-1.5 ${
+                          className={`p-2 rounded-xl border transition-all flex flex-col gap-1 ${
                             isSelected
-                              ? 'bg-blue-600/20 border-cyan-400 shadow-lg shadow-cyan-500/10 ring-1 ring-cyan-400 cursor-grab'
+                              ? 'bg-blue-600/20 border-cyan-400 ring-1 ring-cyan-400/70 cursor-grab'
                               : isOwned
                               ? 'bg-slate-950/75 border-slate-800 hover:border-indigo-500/60 cursor-pointer'
                               : 'bg-slate-950/40 border-slate-800/80 cursor-pointer'
                           }`}
                         >
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-9 h-9 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0 relative">
+                          <div className="flex items-center gap-2">
+                            <div className="w-8 h-8 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0 relative">
                               {renderPartVectorSvg(part.shapeType, part.color)}
                               {!isOwned && (
-                                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center">
-                                  <Lock className="w-2.5 h-2.5 text-amber-400" />
+                                <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-slate-800 border border-slate-600 flex items-center justify-center">
+                                  <Lock className="w-2 h-2 text-amber-400" />
                                 </span>
                               )}
                             </div>
                             <div className="flex-1 min-w-0">
-                              <div className="text-xs font-bold text-white truncate">{part.name}</div>
-                              <div className="text-[10px] text-slate-400 truncate">{part.description}</div>
+                              <div className="text-[11px] font-bold text-white truncate">{part.name}</div>
+                              <div className="flex items-center justify-between text-[10px] font-mono tabular-nums mt-0.5">
+                                <span className="text-slate-300 truncate">
+                                  {part.mass}t
+                                  {part.thrustBonus > 0 ? ` · ${part.thrustBonus}kN` : ''}
+                                  {part.fuelCapacity > 0 ? ` · ${part.fuelCapacity}t NL` : ''}
+                                  {part.stabilityBonus > 0 ? ` · +${part.stabilityBonus} ỔĐ` : ''}
+                                </span>
+                              </div>
                             </div>
-                          </div>
-
-                          <div className="flex items-center justify-between text-[10px] font-mono tabular-nums pt-1 border-t border-slate-800/80">
-                            <div className="flex items-center gap-2 text-slate-300">
-                              <span>{part.mass}t</span>
-                              {part.thrustBonus > 0 && <span className="text-orange-400">{part.thrustBonus}kN</span>}
-                              {part.fuelCapacity > 0 && <span className="text-cyan-400">{part.fuelCapacity}t NL</span>}
-                              {part.stabilityBonus > 0 && <span className="text-indigo-300">+{part.stabilityBonus} ỔĐ</span>}
-                            </div>
-
                             {!isOwned ? (
                               <button
                                 type="button"
@@ -796,13 +788,13 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
                                   handleBuyPart(part);
                                 }}
                                 disabled={!canAfford}
-                                className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-[10px] flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                                className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-[10px] flex items-center gap-1 transition-all active:scale-95 cursor-pointer shrink-0"
                               >
-                                <Coins className="w-3 h-3" />
+                                <Coins className="w-2.5 h-2.5" />
                                 {part.price.toLocaleString()}
                               </button>
                             ) : (
-                              <span className="text-cyan-400 font-semibold">Sẵn sàng</span>
+                              <span className="text-[10px] text-cyan-400 font-semibold shrink-0">Sẵn sàng</span>
                             )}
                           </div>
                         </div>
@@ -810,36 +802,36 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
                     })}
                   </div>
 
-                  {/* Selected Part Detailed Telemetry Card */}
-                  <div className="bg-slate-950 border border-indigo-500/30 rounded-2xl p-3 text-xs space-y-1.5 shrink-0">
+                  {/* Compact Selected Part Strip */}
+                  <div className="bg-slate-950 border border-indigo-500/30 rounded-xl p-2 text-[11px] space-y-1 shrink-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-cyan-300 truncate">{selectedPart.name}</span>
                       <span className="text-[10px] text-indigo-300 font-semibold shrink-0">{categoryLabel}</span>
                     </div>
-                    <p className="text-[11px] text-slate-400 leading-snug">{selectedPart.description}</p>
-                    <div className="grid grid-cols-4 gap-1.5 pt-1 text-[10px] font-mono tabular-nums text-center">
-                      <div className="bg-slate-900 rounded-lg py-1">
-                        <div className="text-slate-500">Khối</div>
-                        <div className="text-white font-bold">{selectedPart.mass}t</div>
+                    <p className="text-[10px] text-slate-400 leading-snug line-clamp-2">{selectedPart.description}</p>
+                    <div className="grid grid-cols-4 gap-1 pt-0.5 text-[10px] font-mono tabular-nums text-center">
+                      <div className="bg-slate-900 rounded py-0.5">
+                        <span className="text-slate-500 block text-[9px]">Khối</span>
+                        <span className="text-white font-bold">{selectedPart.mass}t</span>
                       </div>
-                      <div className="bg-slate-900 rounded-lg py-1">
-                        <div className="text-slate-500">Đẩy</div>
-                        <div className="text-orange-400 font-bold">{selectedPart.thrustBonus}kN</div>
+                      <div className="bg-slate-900 rounded py-0.5">
+                        <span className="text-slate-500 block text-[9px]">Đẩy</span>
+                        <span className="text-orange-400 font-bold">{selectedPart.thrustBonus}kN</span>
                       </div>
-                      <div className="bg-slate-900 rounded-lg py-1">
-                        <div className="text-slate-500">N.Liệu</div>
-                        <div className="text-cyan-400 font-bold">{selectedPart.fuelCapacity}t</div>
+                      <div className="bg-slate-900 rounded py-0.5">
+                        <span className="text-slate-500 block text-[9px]">N.Liệu</span>
+                        <span className="text-cyan-400 font-bold">{selectedPart.fuelCapacity}t</span>
                       </div>
-                      <div className="bg-slate-900 rounded-lg py-1">
-                        <div className="text-slate-500">Ổn định</div>
-                        <div className="text-indigo-300 font-bold">+{selectedPart.stabilityBonus}</div>
+                      <div className="bg-slate-900 rounded py-0.5">
+                        <span className="text-slate-500 block text-[9px]">Ổn định</span>
+                        <span className="text-indigo-300 font-bold">+{selectedPart.stabilityBonus}</span>
                       </div>
                     </div>
                   </div>
                 </>
               ) : (
-                <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
-                  <div className="text-xs font-bold text-slate-200 mb-1">Nâng Cấp Sức Mạnh Tên Lửa</div>
+                <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+                  <div className="text-xs font-bold text-slate-200">Nâng Cấp Sức Mạnh Tên Lửa</div>
                   {upgradeItems.map(item => {
                     const lv = upgrades[item.key];
                     const isMax = lv >= 8;
@@ -849,32 +841,32 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
                     return (
                       <div
                         key={item.key}
-                        className="p-3 rounded-2xl bg-slate-950/75 border border-slate-800 flex flex-col gap-2"
+                        className="p-2.5 rounded-xl bg-slate-950/75 border border-slate-800 flex flex-col gap-1.5"
                       >
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0">
+                        <div className="flex items-center gap-2">
+                          <div className="w-7 h-7 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0">
                             {item.icon}
                           </div>
                           <div>
                             <div className="text-xs font-bold text-white">{item.title}</div>
-                            <div className="text-[11px] font-mono text-cyan-400">
+                            <div className="text-[10px] font-mono text-cyan-400">
                               Cấp {lv}/8 · {item.bonusLabel(lv)}
                             </div>
                           </div>
                         </div>
-                        <p className="text-[11px] text-slate-400 leading-relaxed">{item.desc}</p>
+                        <p className="text-[10px] text-slate-400 leading-snug">{item.desc}</p>
                         <button
                           type="button"
                           onClick={() => handleBuyUpgrade(item.key, item.baseCost)}
                           disabled={isMax || !canAfford}
-                          className="w-full py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
+                          className="w-full py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer"
                         >
                           {isMax ? (
                             'Đạt Cấp Tối Đa'
                           ) : (
                             <>
-                              <Coins className="w-3.5 h-3.5" />
-                              Nâng Cấp ({cost.toLocaleString()} Vàng)
+                              <Coins className="w-3 h-3" />
+                              Nâng Cấp ({cost.toLocaleString()})
                             </>
                           )}
                         </button>
@@ -885,38 +877,38 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
               )}
             </aside>
 
-            {/* Center: Interactive 9x11 Assembly Grid + Controls */}
-            <main className="flex-1 flex flex-col items-center justify-center bg-slate-950 relative overflow-y-auto p-3 sm:p-4">
-              <div className="absolute inset-0 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none" />
+            {/* Center: Spacious 9x11 Assembly Hangar & Observation Zone */}
+            <main className="flex-1 min-w-0 flex flex-col items-center justify-center bg-slate-950 relative overflow-y-auto p-3 sm:p-4">
+              <div className="absolute inset-0 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px] opacity-35 pointer-events-none" />
 
-              <div className="bg-slate-900/90 border border-indigo-900/50 rounded-3xl p-3.5 sm:p-4 shadow-2xl flex flex-col items-center gap-3 relative z-10 w-full max-w-[520px]">
-                {/* Quick Presets & Disassemble Toolbar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-                  <div className="flex items-center gap-1.5">
+              <div className="bg-slate-900/85 border border-indigo-900/50 rounded-2xl p-2.5 sm:p-3 shadow-2xl flex flex-col items-center gap-2 relative z-10 w-full max-w-[420px]">
+                {/* Streamlined Single-Row Toolbar */}
+                <div className="flex flex-wrap items-center justify-between gap-1.5 w-full">
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={handleLoadRocketPreset}
-                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                      className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                     >
                       <Rocket className="w-3 h-3" />
-                      Lắp Tên Lửa Chuẩn
+                      Mẫu Chuẩn
                     </button>
                     <button
                       type="button"
                       onClick={handleLoadJetPreset}
-                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                      className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                     >
                       <Plane className="w-3 h-3" />
-                      Lắp Phi Thuyền
+                      Phi Thuyền
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={handleUndoRemoveLast}
                       disabled={stats.partCount === 0}
-                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-amber-300 border border-slate-700 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                      className="px-2 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-amber-300 border border-slate-700 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                       title="Tháo linh kiện lắp gần nhất"
                     >
                       <Undo2 className="w-3 h-3" />
@@ -924,24 +916,33 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
                     </button>
                     <button
                       type="button"
+                      onClick={handleLoadRocketPreset}
+                      className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                      title="Lắp lại cấu hình chuẩn"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Lắp Lại
+                    </button>
+                    <button
+                      type="button"
                       onClick={handleClearGrid}
-                      className="px-2.5 py-1.5 bg-red-600/20 hover:bg-red-600/30 text-red-300 border border-red-500/30 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                      className="px-2 py-1 bg-red-600/20 hover:bg-red-600/30 text-red-300 border border-red-500/30 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                       title="Tháo toàn bộ linh kiện"
                     >
                       <Trash2 className="w-3 h-3" />
-                      Xóa Hết
+                      Xóa
                     </button>
                   </div>
                 </div>
 
                 {launchWarning && (
-                  <div className="w-full bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs px-3 py-2 rounded-xl flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                  <div className="w-full bg-amber-500/15 border border-amber-500/40 text-amber-200 text-[11px] px-2.5 py-1.5 rounded-lg flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                     <span>{launchWarning}</span>
                   </div>
                 )}
 
-                <div className="grid grid-cols-9 gap-1 bg-slate-950 p-2 rounded-2xl border border-slate-800 shadow-inner">
+                <div className="grid grid-cols-9 gap-1 bg-slate-950 p-1.5 rounded-xl border border-slate-800 shadow-inner">
                   {Array.from({ length: ROWS }).map((_, r) =>
                     Array.from({ length: COLS }).map((_, c) => {
                       const key = `${r}-${c}`;
@@ -969,11 +970,11 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
                           onDrop={(e) => handleDropOnCell(e, r, c)}
                           onClick={() => handleCellClick(r, c)}
                           onContextMenu={(e) => handleCellContextMenu(e, r, c)}
-                          className={`w-8 h-8 sm:w-9 sm:h-9 xl:w-10 xl:h-10 rounded-lg border transition-colors cursor-pointer flex items-center justify-center relative group ${
+                          className={`w-7 h-7 sm:w-8 sm:h-8 xl:w-[34px] xl:h-[34px] rounded-md border transition-colors cursor-pointer flex items-center justify-center relative group ${
                             isHovered
                               ? 'bg-cyan-500/20 border-cyan-400'
                               : part
-                              ? 'bg-slate-800 border-cyan-400 shadow-md shadow-cyan-500/10'
+                              ? 'bg-slate-800 border-cyan-400 shadow-sm shadow-cyan-500/10'
                               : isCenterCol
                               ? 'bg-slate-900/80 border-slate-800 hover:border-slate-600'
                               : 'bg-slate-950/80 border-slate-800/80 hover:border-slate-700'
@@ -997,26 +998,26 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
                   )}
                 </div>
 
-                <div className="text-[11px] text-slate-400 text-center">
-                  Bấm vào ô trống để lắp <strong className="text-cyan-300">{selectedPart.name}</strong> · Bấm vào ô đã lắp hoặc chuột phải để tháo.
+                <div className="text-[10px] text-slate-400 text-center">
+                  Nhấp ô trống để lắp <strong className="text-cyan-300">{selectedPart.name}</strong> · Nhấp lại hoặc chuột phải để tháo.
                 </div>
               </div>
             </main>
 
-            {/* Right Panel: 2D Assembled Rocket Preview + Engineering Telemetry + Pre-Launch Checklist */}
-            <aside className="w-full lg:w-80 bg-slate-900/90 border-t lg:border-t-0 lg:border-l border-indigo-900/50 p-4 flex flex-col gap-3.5 shrink-0 lg:h-full overflow-y-auto">
+            {/* Right Panel: Compact 2D Preview + Telemetry + Pre-Launch Checklist */}
+            <aside className="w-full lg:w-[264px] xl:w-[280px] bg-slate-900/90 border-t lg:border-t-0 lg:border-l border-indigo-900/40 p-2.5 flex flex-col gap-2 shrink-0 lg:h-full overflow-y-auto">
               {/* 2D Assembled Rocket Preview */}
-              <div className="bg-slate-950 border border-indigo-500/30 rounded-2xl p-3 flex flex-col gap-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-cyan-300">Hình Tên Lửa 2D Sau Lắp Ráp</span>
-                  <span className="font-mono text-[11px] text-slate-400">{stats.partCount} khối</span>
+              <div className="bg-slate-950 border border-indigo-500/30 rounded-xl p-2 flex flex-col gap-1.5 shrink-0">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-cyan-300">Xem Trước Tên Lửa 2D</span>
+                  <span className="font-mono text-[10px] text-slate-400">{stats.partCount} khối</span>
                 </div>
 
-                <div className="h-44 rounded-xl bg-[radial-gradient(circle_at_center,rgba(30,58,138,0.35),rgba(2,6,23,1))] border border-slate-800 flex items-center justify-center overflow-hidden relative">
+                <div className="h-32 rounded-lg bg-[radial-gradient(circle_at_center,rgba(30,58,138,0.35),rgba(2,6,23,1))] border border-slate-800 flex items-center justify-center overflow-hidden relative">
                   {assembledPreviewCells.length === 0 ? (
-                    <div className="text-xs text-slate-500">Chưa có linh kiện nào được lắp</div>
+                    <div className="text-[11px] text-slate-500">Chưa lắp linh kiện</div>
                   ) : (
-                    <svg className="w-full h-full p-2" viewBox="0 0 216 264">
+                    <svg className="w-full h-full p-1.5" viewBox="-6 -6 228 276">
                       {assembledPreviewCells.map(({ r, c, part }) => (
                         <g key={`${r}-${c}`} transform={`translate(${c * 24 - 4}, ${r * 24 - 4})`}>
                           <svg width="32" height="32" viewBox="0 0 32 32">
@@ -1029,43 +1030,43 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
                 </div>
               </div>
 
-              {/* Dynamic Engineering Telemetry (Section 3) */}
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-2.5 text-xs">
-                <div className="font-bold text-white flex items-center justify-between">
+              {/* Dynamic Engineering Telemetry */}
+              <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 space-y-2 text-xs shrink-0">
+                <div className="font-bold text-white flex items-center justify-between text-[11px]">
                   <span>Thông Số Tên Lửa</span>
-                  <span className="font-mono text-[11px] text-indigo-300">TWR {stats.twr}</span>
+                  <span className="font-mono text-[10px] text-indigo-300">TWR {stats.twr}</span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 font-mono tabular-nums">
-                  <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
+                <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums">
+                  <div className="bg-slate-900/80 border border-slate-800 rounded-lg px-2 py-1.5">
                     <div className="text-[10px] font-sans text-slate-400 flex items-center gap-1">
                       <Scale className="w-3 h-3 text-slate-300" /> Khối lượng
                     </div>
-                    <div className="text-sm font-bold text-white mt-0.5">{stats.totalMass} tấn</div>
+                    <div className="text-xs font-bold text-white mt-0.5">{stats.totalMass} tấn</div>
                   </div>
-                  <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
+                  <div className="bg-slate-900/80 border border-slate-800 rounded-lg px-2 py-1.5">
                     <div className="text-[10px] font-sans text-slate-400 flex items-center gap-1">
                       <Gauge className="w-3 h-3 text-orange-400" /> Lực đẩy
                     </div>
-                    <div className="text-sm font-bold text-orange-400 mt-0.5">{stats.totalThrust.toLocaleString()} kN</div>
+                    <div className="text-xs font-bold text-orange-400 mt-0.5">{stats.totalThrust.toLocaleString()} kN</div>
                   </div>
-                  <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
+                  <div className="bg-slate-900/80 border border-slate-800 rounded-lg px-2 py-1.5">
                     <div className="text-[10px] font-sans text-slate-400 flex items-center gap-1">
                       <Fuel className="w-3 h-3 text-cyan-400" /> Nhiên liệu
                     </div>
-                    <div className="text-sm font-bold text-cyan-400 mt-0.5">{stats.totalFuel} tấn</div>
+                    <div className="text-xs font-bold text-cyan-400 mt-0.5">{stats.totalFuel} tấn</div>
                   </div>
-                  <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
+                  <div className="bg-slate-900/80 border border-slate-800 rounded-lg px-2 py-1.5">
                     <div className="text-[10px] font-sans text-slate-400 flex items-center gap-1">
                       <Compass className="w-3 h-3 text-indigo-400" /> Độ ổn định
                     </div>
-                    <div className="text-sm font-bold text-indigo-300 mt-0.5">{stats.stability}%</div>
+                    <div className="text-xs font-bold text-indigo-300 mt-0.5">{stats.stability}%</div>
                   </div>
                 </div>
 
                 {/* Flyability Meter */}
-                <div className="pt-1 space-y-1">
-                  <div className="flex items-center justify-between text-[11px]">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px]">
                     <span className="text-slate-400">Khả năng bay:</span>
                     <span
                       className={`font-bold ${
@@ -1075,7 +1076,7 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
                       {stats.flyabilityLabel}
                     </span>
                   </div>
-                  <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                  <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
                     <div
                       className={`h-full transition-all duration-300 ${
                         stats.readiness.isReadyToLaunch
@@ -1089,19 +1090,19 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
               </div>
 
               {/* Pre-Launch Part Validation Checklist */}
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-2 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-white">Kiểm Tra Trước Khi Phóng</span>
-                  <button
-                    type="button"
-                    onClick={handleLoadRocketPreset}
-                    className="text-[11px] text-cyan-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer"
+              <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 space-y-1.5 text-xs shrink-0">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-white">Điều Kiện Phóng</span>
+                  <span
+                    className={`font-semibold text-[10px] ${
+                      stats.readiness.isReadyToLaunch ? 'text-emerald-400' : 'text-amber-400'
+                    }`}
                   >
-                    <RotateCcw className="w-3 h-3" /> Lắp lại
-                  </button>
+                    {stats.readiness.isReadyToLaunch ? 'Sẵn sàng' : 'Chưa đủ'}
+                  </span>
                 </div>
 
-                <div className="space-y-1.5 text-[11px]">
+                <div className="space-y-1 text-[10px]">
                   {[
                     { label: 'Đầu tên lửa', ok: stats.readiness.hasCockpit, required: true },
                     { label: 'Thân tên lửa', ok: stats.readiness.hasBody, required: true },
@@ -1111,11 +1112,11 @@ export const VABGridBuilder: React.FC<VABGridBuilderProps> = ({
                   ].map(item => (
                     <div
                       key={item.label}
-                      className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-900/70"
+                      className="flex items-center justify-between px-2 py-1 rounded-md bg-slate-900/70"
                     >
                       <span className={item.ok ? 'text-slate-200' : 'text-slate-400'}>{item.label}</span>
                       {item.ok ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                        <CheckCircle2 className="w-3 h-3 text-emerald-400" />
                       ) : (
                         <span className={item.required ? 'text-amber-400 font-semibold' : 'text-slate-500'}>
                           {item.required ? 'Thiếu' : 'Tùy chọn'}

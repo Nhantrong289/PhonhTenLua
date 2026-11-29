@@ -378,7 +378,9 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
   const pausedRef = useRef(isPaused);
   const metricsCallbackRef = useRef(onUpdateFlightMetrics);
   const completePlanetCallbackRef = useRef(onCompletePlanetStage);
+  const returnToVabRef = useRef(onReturnToVAB);
   const noticeTimeoutRef = useRef<number | null>(null);
+  const countdownTimeoutRef = useRef<number | null>(null);
 
   planetIdRef.current = currentPlanetId;
   levelRef.current = currentLevel;
@@ -389,6 +391,7 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
   pausedRef.current = isPaused;
   metricsCallbackRef.current = onUpdateFlightMetrics;
   completePlanetCallbackRef.current = onCompletePlanetStage;
+  returnToVabRef.current = onReturnToVAB;
 
   const [bossHud, setBossHud] = useState<{
     active: boolean;
@@ -470,10 +473,35 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
     levelWon: false
   });
 
+  const resetKeys = () => {
+    stateRef.current.keys = {
+      w: false, s: false, a: false, d: false,
+      W: false, S: false, A: false, D: false,
+      ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false
+    };
+  };
+
+  const clearTimers = () => {
+    if (noticeTimeoutRef.current !== null) {
+      window.clearTimeout(noticeTimeoutRef.current);
+      noticeTimeoutRef.current = null;
+    }
+    if (countdownTimeoutRef.current !== null) {
+      window.clearTimeout(countdownTimeoutRef.current);
+      countdownTimeoutRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    if (isPaused) {
+      resetKeys();
+    }
+  }, [isPaused]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onReturnToVAB();
+        returnToVabRef.current();
         return;
       }
       if (e.key === 'p' || e.key === 'P') {
@@ -493,17 +521,19 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
         (k as Record<string, boolean>)[e.key] = false;
       }
     };
+    const handleWindowBlur = () => {
+      resetKeys();
+    };
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleWindowBlur);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
-      if (noticeTimeoutRef.current !== null) {
-        window.clearTimeout(noticeTimeoutRef.current);
-        noticeTimeoutRef.current = null;
-      }
+      window.removeEventListener('blur', handleWindowBlur);
+      clearTimers();
     };
-  }, [onReturnToVAB]);
+  }, []);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -515,10 +545,19 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
       if (rect.width > 0 && rect.height > 0) {
         canvas.width = Math.floor(rect.width);
         canvas.height = Math.floor(rect.height);
-        if (!stateRef.current.initializedPos) {
-          stateRef.current.shipX = canvas.width / 2;
-          stateRef.current.shipY = canvas.height * 0.78;
-          stateRef.current.initializedPos = true;
+        const s = stateRef.current;
+        if (!s.initializedPos) {
+          s.shipX = canvas.width / 2;
+          s.shipY = canvas.height * 0.78;
+          s.initializedPos = true;
+        } else {
+          const bounds = getRocketLocalBounds(gridRef.current, s.explodedParts);
+          const minX = Math.max(40, 16 - bounds.minX);
+          const maxX = Math.max(minX + 20, canvas.width - 16 - bounds.maxX);
+          const minY = (s.boss?.active ? 150 : 64) - bounds.minY;
+          const maxY = Math.max(minY + 40, canvas.height - 60 - bounds.maxY);
+          s.shipX = Math.max(minX, Math.min(maxX, s.shipX));
+          s.shipY = Math.max(minY, Math.min(maxY, s.shipY));
         }
       }
     };
@@ -532,8 +571,13 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
   const resetArenaEntities = () => {
     const canvas = canvasRef.current;
     const s = stateRef.current;
-    s.shipX = canvas ? canvas.width / 2 : 480;
-    s.shipY = canvas ? canvas.height * 0.78 : 500;
+    const bounds = getRocketLocalBounds(gridRef.current, new Set<RocketSubsystem>());
+    const cw = canvas ? canvas.width : 960;
+    const ch = canvas ? canvas.height : 640;
+    const minY = 64 - bounds.minY;
+    const maxY = Math.max(minY + 40, ch - 60 - bounds.maxY);
+    s.shipX = cw / 2;
+    s.shipY = Math.max(minY, Math.min(maxY, ch * 0.78));
     s.velX = 0;
     s.velY = 0;
     s.tilt = 0;
@@ -541,6 +585,8 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
     s.shakeTimer = 0;
     s.shakeIntensity = 0;
     s.shipImpactFlash = 0;
+    s.smokeSpawnAcc = 0;
+    s.leakSpawnAcc = 0;
     s.isFalling = false;
     s.fallTimer = 0;
     s.fallReason = '';
@@ -569,6 +615,20 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
     s.bombSpawnTimer = 1.2;
   };
 
+  const syncTelemetryReset = (freshFuel: number) => {
+    setTelemetry(prev => ({
+      ...prev,
+      altitude: 0,
+      speed: 0,
+      verticalSpeed: 0,
+      fuelRemaining: 100,
+      totalFuelTons: freshFuel,
+      maxFuelTons: freshFuel,
+      apoapsis: 0,
+      status: 'launching'
+    }));
+  };
+
   const handleSkipCountdown = () => {
     const s = stateRef.current;
     if (s.launchPhase !== 'countdown') return;
@@ -576,10 +636,18 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
     s.countdownTimer = 0;
     s.liftoffTimer = 0.01;
     setCountdownDisplay('PHÓNG!');
-    setTimeout(() => setCountdownDisplay(null), 700);
+    if (countdownTimeoutRef.current !== null) {
+      window.clearTimeout(countdownTimeoutRef.current);
+    }
+    countdownTimeoutRef.current = window.setTimeout(() => {
+      setCountdownDisplay(prev => (prev === 'PHÓNG!' ? null : prev));
+      countdownTimeoutRef.current = null;
+    }, 700);
   };
 
   const handleRestartGame = () => {
+    clearTimers();
+    resetKeys();
     const s = stateRef.current;
     const freshFuel = Math.max(8, statsRef.current.totalFuel || 18);
     s.altitude = 0;
@@ -598,12 +666,8 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
     s.launchPhase = 'countdown';
     s.countdownTimer = 3.0;
     s.liftoffTimer = 0;
-    s.keys = {
-      w: false, s: false, a: false, d: false,
-      W: false, S: false, A: false, D: false,
-      ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false
-    };
     resetArenaEntities();
+    syncTelemetryReset(freshFuel);
     setIsPaused(false);
     setCountdownDisplay(3);
     setTotalAltitudeHud(0);
@@ -629,43 +693,89 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
   };
 
   const handleReviveGame = () => {
+    clearTimers();
+    resetKeys();
     const s = stateRef.current;
     s.partHealth = {
-      body: Math.max(75, s.partHealth.body),
-      engine: Math.max(75, s.partHealth.engine),
-      fuel: Math.max(75, s.partHealth.fuel),
-      wing: Math.max(75, s.partHealth.wing),
-      cockpit: Math.max(75, s.partHealth.cockpit)
+      body: Math.max(80, s.partHealth.body),
+      engine: Math.max(80, s.partHealth.engine),
+      fuel: Math.max(80, s.partHealth.fuel),
+      wing: Math.max(80, s.partHealth.wing),
+      cockpit: Math.max(80, s.partHealth.cockpit)
     };
     s.fuel = Math.max(s.fuel, s.maxFuel * 0.65);
     s.isDead = false;
     s.isExploding = false;
+    s.explosionTimer = 0;
+    s.explosionReason = '';
+    s.explosionFlash = 0;
     s.isFalling = false;
     s.fallTimer = 0;
+    s.fallReason = '';
+    s.windForce = 0;
+    s.windTimer = 0;
+    s.dustStormTimer = 0;
     s.frostDebuffTimer = 0;
+    s.vortexPullTimer = 0;
+    s.shakeTimer = 0;
+    s.shakeIntensity = 0;
+    s.shipImpactFlash = 0;
+    s.smokeSpawnAcc = 0;
+    s.leakSpawnAcc = 0;
+    s.partHitCooldowns = { body: 0, engine: 0, fuel: 0, wing: 0, cockpit: 0 };
+    s.partFlashTimers = {};
     s.explodedParts = new Set<RocketSubsystem>();
     s.debris = [];
     s.shockwaves = [];
     s.meteors = [];
     s.bossProjectiles = [];
     s.heatZones = [];
+    s.activeBombs = [];
+    s.bombPickups = [];
+    s.particles = [];
+    s.floatingTexts = [];
+    s.bombSpawnTimer = 0.85;
+    s.launchPhase = 'flying';
+    s.countdownTimer = 0;
     if (s.boss) {
       s.boss.laserState = 'idle';
+      s.boss.laserTimer = 0;
       s.boss.dashState = 'idle';
+      s.boss.dashTimer = 0;
+      s.boss.restTimer = 0;
+      s.boss.attackBurstCount = 0;
+      s.boss.attackCooldown = 1.35;
       s.boss.y = s.boss.targetY;
     }
     const canvas = canvasRef.current;
-    s.shipX = canvas ? canvas.width / 2 : 480;
-    s.shipY = canvas ? canvas.height * 0.74 : 500;
+    const cw = canvas ? canvas.width : 960;
+    const ch = canvas ? canvas.height : 640;
+    const bounds = getRocketLocalBounds(gridRef.current, s.explodedParts);
+    const minY = (s.boss?.active ? 150 : 64) - bounds.minY;
+    const maxY = Math.max(minY + 40, ch - 60 - bounds.maxY);
+    s.shipX = cw / 2;
+    s.shipY = Math.max(minY, Math.min(maxY, ch * 0.74));
     s.velX = 0;
     s.velY = 0;
     s.tilt = 0;
+    const revivedFuelPct = Math.round((s.fuel / Math.max(1, s.maxFuel)) * 100);
+    setTelemetry(prev => ({
+      ...prev,
+      fuelRemaining: revivedFuelPct,
+      totalFuelTons: s.fuel,
+      status: 'launching'
+    }));
     setIsPaused(false);
+    setCountdownDisplay(null);
     setFrostActiveHud(false);
+    setWindActiveHud(0);
     setPartHealthHud({ ...s.partHealth });
-    setFuelHudPct(Math.round((s.fuel / Math.max(1, s.maxFuel)) * 100));
+    setFuelHudPct(revivedFuelPct);
+    setImpactNotice(null);
+    setDamagedPartsSummary([]);
     setFlightWarningBanner(null);
     setGameOver(false);
+    setGameOverReason('');
   };
 
   const handleOpenChest = () => {
@@ -690,6 +800,8 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
   };
 
   const handleNextLevel = () => {
+    clearTimers();
+    resetKeys();
     const s = stateRef.current;
     const nextId = getNextPlanetId(currentPlanetId);
     if (!nextId) {
@@ -697,7 +809,7 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
       return;
     }
     const freshFuel = Math.max(8, statsRef.current.totalFuel || 18);
-    s.cumulativeAltitudeBase += goalRef.current;
+    s.cumulativeAltitudeBase = 0;
     onSelectPlanetStage(nextId);
     setCurrentPlanetId(nextId);
     setChestModalOpen(false);
@@ -707,6 +819,9 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
     setFinalStageCleared(false);
     setBossHud(null);
     s.altitude = 0;
+    s.speed = 0;
+    s.maxSpeed = 0;
+    s.flightTime = 0;
     s.partHealth = createInitialPartHealth();
     s.collisionCount = 0;
     s.damagedPartsEver = new Set<RocketSubsystem>();
@@ -719,13 +834,23 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
     s.countdownTimer = 2.5;
     s.liftoffTimer = 0;
     resetArenaEntities();
+    syncTelemetryReset(freshFuel);
+    setIsPaused(false);
     setCountdownDisplay(3);
+    setTotalAltitudeHud(0);
+    setSpeedHud(0);
+    setMaxSpeedReached(0);
+    setFlightTimeHud(0);
     setPartHealthHud(createInitialPartHealth());
     setFuelHudPct(100);
     setCollisionCountHud(0);
     setFrostActiveHud(false);
     setWindActiveHud(0);
+    setImpactNotice(null);
+    setDamagedPartsSummary([]);
     setFlightWarningBanner(null);
+    setGameOver(false);
+    setGameOverReason('');
   };
 
   const setTouchKey = (key: 'w' | 'a' | 's' | 'd', pressed: boolean) => {
@@ -779,6 +904,7 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
       const s = stateRef.current;
       if (s.isExploding || s.isDead || s.levelWon) return;
 
+      resetKeys();
       s.isExploding = true;
       s.explosionTimer = 1.45;
       s.explosionReason = reason;
@@ -1158,12 +1284,22 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
             s.launchPhase = 'flying';
             s.liftoffTimer = 0.01;
             setCountdownDisplay('PHÓNG!');
-            setTimeout(() => setCountdownDisplay(prev => (prev === 'PHÓNG!' ? null : prev)), 750);
+            if (countdownTimeoutRef.current !== null) {
+              window.clearTimeout(countdownTimeoutRef.current);
+            }
+            countdownTimeoutRef.current = window.setTimeout(() => {
+              setCountdownDisplay(prev => (prev === 'PHÓNG!' ? null : prev));
+              countdownTimeoutRef.current = null;
+            }, 750);
           }
         } else {
           s.flightTime += dt;
           if (s.liftoffTimer > 0 && s.liftoffTimer < 3.0) {
+            const prevLiftoff = s.liftoffTimer;
             s.liftoffTimer += dt;
+            if (prevLiftoff < 0.75 && s.liftoffTimer >= 0.75) {
+              setCountdownDisplay(prev => (prev === 'PHÓNG!' ? null : prev));
+            }
           }
 
           // Compute live part performance modifiers
@@ -1507,6 +1643,7 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
             }
             if (boss.defeatTimer <= 0) {
               s.levelWon = true;
+              resetKeys();
               const defeatedId = planetIdRef.current;
               const nextPlanetId = getNextPlanetId(defeatedId);
               setTrophies(t => t + 1);
@@ -1740,8 +1877,8 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
                   const pullDx = boss.x - s.shipX;
                   const pullDy = boss.y - s.shipY;
                   const pullDist = Math.max(85, Math.hypot(pullDx, pullDy));
-                  s.shipX += (pullDx / pullDist) * 155 * dt;
-                  s.shipY += (pullDy / pullDist) * 95 * dt;
+                  s.shipX = Math.max(minShipX, Math.min(maxShipX, s.shipX + (pullDx / pullDist) * 155 * dt));
+                  s.shipY = Math.max(minShipY, Math.min(maxShipY, s.shipY + (pullDy / pullDist) * 95 * dt));
                 }
 
                 if (boss.attackCooldown <= 0) {
@@ -3109,28 +3246,24 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
       <div ref={containerRef} className="flex-1 h-full relative overflow-hidden">
         <canvas ref={canvasRef} className="block w-full h-full" />
 
-        {/* Top-Left Telemetry & Controls HUD */}
-        <div className="absolute top-3 left-3 sm:top-5 sm:left-5 bg-slate-900/90 border border-indigo-500/30 p-3 sm:p-4 rounded-2xl text-xs text-white flex flex-col gap-2 shadow-2xl backdrop-blur-md w-60 sm:w-72 z-30">
-          <div className="flex justify-between items-center gap-1.5">
-            <span className="text-cyan-400 font-bold tracking-wide truncate">
+        {/* Top-Left Compact Telemetry & Controls HUD */}
+        <div className="absolute top-3 left-3 bg-slate-900/85 border border-indigo-500/30 p-2.5 rounded-xl text-xs text-white flex flex-col gap-1.5 shadow-xl backdrop-blur-md w-52 sm:w-56 z-30">
+          <div className="flex justify-between items-center gap-1">
+            <span className="text-cyan-400 font-bold text-[11px] truncate">
               Màn {currentLevel} · {activePlanet.name}
             </span>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span className="font-mono tabular-nums text-amber-400 font-semibold flex items-center gap-1 mr-1">
-                <Coins className="w-3.5 h-3.5" />
-                {gold.toLocaleString()}
-              </span>
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 onClick={() => setIsPaused(p => !p)}
                 disabled={gameOver || chestModalOpen}
-                className="px-2 py-1.5 bg-indigo-600/80 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-lg text-[11px] flex items-center gap-1 font-semibold transition-colors cursor-pointer"
+                className="p-1.5 bg-indigo-600/80 hover:bg-indigo-500 disabled:opacity-40 text-white rounded-md text-[11px] flex items-center justify-center transition-colors cursor-pointer"
                 title="Tạm dừng / Tiếp tục (P)"
               >
                 {isPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
               </button>
               <button
                 onClick={onReturnToVAB}
-                className="px-2 py-1.5 bg-red-600/90 hover:bg-red-500 text-white rounded-lg text-[11px] flex items-center gap-1 font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="px-2 py-1 bg-red-600/90 hover:bg-red-500 text-white rounded-md text-[10px] flex items-center gap-1 font-semibold transition-colors cursor-pointer whitespace-nowrap"
                 title="Thoát về Xưởng Lắp Ráp (Esc)"
               >
                 <LogOut className="w-3 h-3" />
@@ -3139,32 +3272,32 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 font-mono tabular-nums text-[11px]">
-            <div className="bg-slate-950/80 border border-slate-800 rounded-lg px-2 py-1.5 flex items-center justify-between">
-              <span className="text-cyan-400">Độ cao</span>
-              <strong className="text-white">{Math.round(totalAltitudeHud).toLocaleString()} m</strong>
+          <div className="grid grid-cols-2 gap-1 font-mono tabular-nums text-[10px]">
+            <div className="bg-slate-950/80 border border-slate-800 rounded-md px-1.5 py-1 flex items-center justify-between">
+              <span className="text-cyan-400">Cao</span>
+              <strong className="text-white">{Math.round(totalAltitudeHud).toLocaleString()}m</strong>
             </div>
-            <div className="bg-slate-950/80 border border-slate-800 rounded-lg px-2 py-1.5 flex items-center justify-between">
-              <span className="text-indigo-300 flex items-center gap-1">
-                <Gauge className="w-3 h-3" /> Tốc độ
+            <div className="bg-slate-950/80 border border-slate-800 rounded-md px-1.5 py-1 flex items-center justify-between">
+              <span className="text-indigo-300 flex items-center gap-0.5">
+                <Gauge className="w-2.5 h-2.5" /> Tốc
               </span>
-              <strong className="text-white">{speedHud.toLocaleString()} m/s</strong>
+              <strong className="text-white">{speedHud.toLocaleString()}</strong>
             </div>
-            <div className="bg-slate-950/80 border border-slate-800 rounded-lg px-2 py-1.5 flex items-center justify-between">
-              <span className="text-amber-300">Lực đẩy</span>
-              <strong className="text-white">{shipStats.totalThrust} kN</strong>
+            <div className="bg-slate-950/80 border border-slate-800 rounded-md px-1.5 py-1 flex items-center justify-between">
+              <span className="text-amber-300">Đẩy</span>
+              <strong className="text-white">{shipStats.totalThrust}kN</strong>
             </div>
-            <div className="bg-slate-950/80 border border-slate-800 rounded-lg px-2 py-1.5 flex items-center justify-between">
+            <div className="bg-slate-950/80 border border-slate-800 rounded-md px-1.5 py-1 flex items-center justify-between">
               <span className="text-slate-400">Va chạm</span>
               <strong className={collisionCountHud > 0 ? 'text-orange-300' : 'text-white'}>
-                {collisionCountHud} lần
+                {collisionCountHud}
               </strong>
             </div>
           </div>
 
           {/* Live Fuel Bar */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+          <div className="space-y-0.5">
+            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
               <span className="text-cyan-300 flex items-center gap-1 font-semibold">
                 <Fuel className="w-3 h-3" /> Nhiên liệu
               </span>
@@ -3172,7 +3305,7 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
                 {fuelHudPct}%
               </span>
             </div>
-            <div className="w-full h-2 bg-slate-950 rounded-full border border-slate-800 overflow-hidden">
+            <div className="w-full h-1.5 bg-slate-950 rounded-full border border-slate-800 overflow-hidden">
               <div
                 className={`h-full transition-all duration-150 ${
                   fuelHudPct <= 25
@@ -3187,59 +3320,59 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           </div>
 
           {(frostActiveHud || Math.abs(windActiveHud) > 5) && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1">
               {frostActiveHud && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-950/90 border border-cyan-400/50 text-[10px] font-bold text-cyan-200">
-                  <Snowflake className="w-3 h-3 text-cyan-300" /> Băng giá: Giảm lái
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-cyan-950/90 border border-cyan-400/50 text-[9px] font-bold text-cyan-200">
+                  <Snowflake className="w-2.5 h-2.5 text-cyan-300" /> Băng giá
                 </span>
               )}
               {Math.abs(windActiveHud) > 5 && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-950/90 border border-amber-400/50 text-[10px] font-bold text-amber-200">
-                  <Wind className="w-3 h-3 text-amber-300" /> Gió đẩy {windActiveHud > 0 ? '→' : '←'}
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-950/90 border border-amber-400/50 text-[9px] font-bold text-amber-200">
+                  <Wind className="w-2.5 h-2.5 text-amber-300" /> Gió {windActiveHud > 0 ? '→' : '←'}
                 </span>
               )}
             </div>
           )}
 
-          <div className="text-[11px] text-slate-400 border-t border-slate-800 pt-1.5">
+          <div className="text-[10px] text-slate-400 border-t border-slate-800 pt-1 truncate">
             {bossHud?.active
-              ? 'Nhặt biểu tượng BOM để ném bom tấn công Boss!'
-              : 'W, A, S, D hoặc mũi tên để bay · P tạm dừng'}
+              ? 'Nhặt BOM để tấn công Boss!'
+              : 'WASD / Mũi tên · P tạm dừng'}
           </div>
         </div>
 
         {/* Top-Right Compact Rocket Subsystem Status HUD */}
-        <div className="absolute top-3 right-3 sm:top-5 sm:right-5 bg-slate-900/80 border border-indigo-500/30 rounded-2xl text-xs text-white shadow-2xl backdrop-blur-md w-52 sm:w-60 z-30 overflow-hidden">
+        <div className="absolute top-3 right-3 bg-slate-900/80 border border-indigo-500/30 rounded-xl text-xs text-white shadow-xl backdrop-blur-md w-44 sm:w-48 z-30 overflow-hidden">
           <button
             type="button"
             onClick={() => setStatusPanelCollapsed(c => !c)}
-            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-800/50 transition-colors cursor-pointer"
+            className="w-full px-2.5 py-2 flex items-center justify-between gap-1.5 hover:bg-slate-800/50 transition-colors cursor-pointer"
           >
-            <span className="flex items-center gap-1.5 text-[11px] font-extrabold tracking-wider text-cyan-300 uppercase">
-              <Wrench className="w-3.5 h-3.5" />
-              Tình Trạng Tên Lửa
+            <span className="flex items-center gap-1 text-[10px] font-extrabold tracking-wide text-cyan-300 uppercase whitespace-nowrap">
+              <Wrench className="w-3 h-3" />
+              Tình Trạng Tàu
             </span>
             {statusPanelCollapsed ? (
-              <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             ) : (
-              <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+              <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             )}
           </button>
 
           {!statusPanelCollapsed && (
-            <div className="px-3.5 pb-3 pt-1 space-y-2 border-t border-slate-800/80">
+            <div className="px-2.5 pb-2 pt-1 space-y-1.5 border-t border-slate-800/80">
               {SUBSYSTEM_ORDER.map(({ key, label }) => {
                 const pct = Math.max(0, Math.min(100, Math.round(partHealthHud[key])));
                 const st = getPartStatusStyle(pct);
                 return (
-                  <div key={key} className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
+                  <div key={key} className="space-y-0.5">
+                    <div className="flex items-center justify-between text-[10px]">
                       <span className="text-slate-200 font-medium">{label}</span>
                       <span className={`font-mono tabular-nums font-bold ${st.textClass}`}>
-                        {pct <= 0 ? 'Đã nổ (0%)' : `${pct}%`}
+                        {pct <= 0 ? 'Nổ (0%)' : `${pct}%`}
                       </span>
                     </div>
-                    <div className="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                    <div className="w-full h-1 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
                       <div
                         className={`h-full transition-all duration-150 ${st.barClass}`}
                         style={{ width: `${pct}%` }}
@@ -3254,22 +3387,22 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
 
         {/* Non-blocking Impact & Critical Fuel/Engine Alerts */}
         {(flightWarningBanner || impactNotice) && !gameOver && !chestModalOpen && (
-          <div className="absolute bottom-20 lg:bottom-5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 z-30 pointer-events-none">
+          <div className="absolute bottom-20 lg:bottom-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 z-30 pointer-events-none">
             {flightWarningBanner && (
-              <div className="bg-red-950/90 border border-red-500/60 text-red-200 px-4 py-1.5 rounded-xl text-xs font-extrabold tracking-wide flex items-center gap-2 shadow-xl backdrop-blur-md whitespace-nowrap">
-                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+              <div className="bg-red-950/90 border border-red-500/60 text-red-200 px-3.5 py-1 rounded-lg text-[11px] font-extrabold tracking-wide flex items-center gap-1.5 shadow-xl backdrop-blur-md whitespace-nowrap">
+                <AlertTriangle className="w-3.5 h-3.5 text-red-400 shrink-0" />
                 <span>{flightWarningBanner}</span>
               </div>
             )}
             {impactNotice && (
               <div
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2 shadow-lg backdrop-blur-md whitespace-nowrap border ${
+                className={`px-3 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 shadow-lg backdrop-blur-md whitespace-nowrap border ${
                   impactNotice.severity === 'crit'
                     ? 'bg-red-900/90 border-red-400/60 text-red-100'
                     : 'bg-amber-900/90 border-amber-400/60 text-amber-100'
                 }`}
               >
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <AlertTriangle className="w-3 h-3 shrink-0" />
                 <span>{impactNotice.text}</span>
               </div>
             )}
@@ -3279,17 +3412,17 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
         {/* LAUNCH COUNTDOWN BANNER (Non-blocking center display) */}
         {countdownDisplay !== null && !isPaused && !gameOver && (
           <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-3 z-40 pointer-events-auto">
-            <div className="bg-slate-900/90 border border-cyan-500/50 rounded-3xl px-8 py-5 text-center shadow-2xl backdrop-blur-md">
-              <div className="text-[11px] font-bold uppercase tracking-widest text-cyan-400 mb-1">
+            <div className="bg-slate-900/90 border border-cyan-500/50 rounded-2xl px-7 py-4 text-center shadow-2xl backdrop-blur-md">
+              <div className="text-[10px] font-bold uppercase tracking-widest text-cyan-400 mb-1">
                 {countdownDisplay === 'PHÓNG!' ? 'Động Cơ Đã Kích Hoạt' : 'Đếm Ngược Phóng Tên Lửa'}
               </div>
-              <div className="text-5xl font-black tracking-tight text-white tabular-nums drop-shadow">
+              <div className="text-4xl font-black tracking-tight text-white tabular-nums drop-shadow">
                 {countdownDisplay}
               </div>
               {countdownDisplay !== 'PHÓNG!' && (
                 <button
                   onClick={handleSkipCountdown}
-                  className="mt-3 px-4 py-1.5 bg-cyan-600/30 hover:bg-cyan-500/40 border border-cyan-400/50 text-cyan-200 rounded-xl text-[11px] font-bold transition-colors cursor-pointer"
+                  className="mt-2.5 px-3.5 py-1 bg-cyan-600/30 hover:bg-cyan-500/40 border border-cyan-400/50 text-cyan-200 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
                 >
                   Phóng Ngay
                 </button>
@@ -3298,24 +3431,24 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
           </div>
         )}
 
-        {/* BOSS HEALTH BAR (Top Center during Boss Encounter) */}
+        {/* COMPACT BOSS HEALTH BAR (Top Center during Boss Encounter) */}
         {bossHud && bossHud.active && (
-          <div className="absolute top-5 left-1/2 -translate-x-1/2 w-[420px] max-w-[55vw] bg-slate-900/95 border border-red-500/40 rounded-2xl px-5 py-3 shadow-2xl backdrop-blur-md z-30">
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <Skull className="w-4 h-4 text-red-400 shrink-0" />
-                <span className="text-xs font-extrabold text-white truncate">{bossHud.name}</span>
+          <div className="absolute top-3 left-1/2 -translate-x-1/2 w-[320px] sm:w-[360px] max-w-[38vw] bg-slate-900/90 border border-red-500/40 rounded-xl px-3.5 py-2 shadow-xl backdrop-blur-md z-30">
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Skull className="w-3.5 h-3.5 text-red-400 shrink-0" />
+                <span className="text-[11px] font-extrabold text-white truncate">{bossHud.name}</span>
                 {bossHud.shieldActive && (
-                  <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/60 text-[10px] font-bold text-sky-300 shrink-0">
-                    Lá chắn
+                  <span className="px-1 py-0.5 rounded bg-sky-500/20 border border-sky-400/60 text-[9px] font-bold text-sky-300 shrink-0">
+                    Khiên
                   </span>
                 )}
               </div>
-              <span className="text-xs font-mono tabular-nums text-red-300 font-bold shrink-0">
-                {bossHud.hp.toLocaleString()} / {bossHud.maxHp.toLocaleString()}
+              <span className="text-[10px] font-mono tabular-nums text-red-300 font-bold shrink-0">
+                {bossHud.hp.toLocaleString()}/{bossHud.maxHp.toLocaleString()}
               </span>
             </div>
-            <div className="w-full h-3 bg-slate-950 rounded-full border border-slate-800 overflow-hidden">
+            <div className="w-full h-2 bg-slate-950 rounded-full border border-slate-800 overflow-hidden">
               <div
                 className={`h-full transition-all duration-150 ${
                   bossHud.shieldActive
@@ -3325,7 +3458,7 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
                 style={{ width: `${Math.max(0, (bossHud.hp / bossHud.maxHp) * 100)}%` }}
               />
             </div>
-            <div className="text-[11px] text-amber-300/90 mt-1.5 text-center font-medium">
+            <div className="text-[10px] text-amber-300/90 mt-1 text-center font-medium truncate">
               {bossHud.skillLabel}
             </div>
           </div>
@@ -3616,26 +3749,26 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
         )}
       </div>
 
-      {/* Right-side Vertical Map Progress Bar with Boss Icon & Treasure Chest */}
-      <aside className="w-28 bg-slate-900/95 border-l border-slate-800 h-full flex flex-col items-center justify-between py-6 px-3 shadow-2xl z-20 shrink-0">
-        <div className="flex flex-col items-center gap-1.5">
+      {/* Right-side Compact Vertical Map Progress Bar */}
+      <aside className="w-20 bg-slate-900/95 border-l border-slate-800 h-full flex flex-col items-center justify-between py-4 px-2 shadow-xl z-20 shrink-0">
+        <div className="flex flex-col items-center gap-1">
           <div
-            className={`w-10 h-10 rounded-2xl border flex items-center justify-center shadow-lg transition-colors ${
+            className={`w-9 h-9 rounded-xl border flex items-center justify-center shadow transition-colors ${
               bossHud?.active
                 ? 'bg-red-500/30 border-red-400 text-red-300'
                 : 'bg-amber-500/20 border-amber-500/40 text-amber-400'
             }`}
           >
-            {bossHud?.active ? <Skull className="w-5 h-5" /> : <Trophy className="w-5 h-5" />}
+            {bossHud?.active ? <Skull className="w-4 h-4" /> : <Trophy className="w-4 h-4" />}
           </div>
-          <span className="text-[11px] font-bold text-amber-400 whitespace-nowrap">
+          <span className="text-[10px] font-bold text-amber-400 whitespace-nowrap">
             {bossHud?.active ? 'Đấu Boss' : 'Đích Đến'}
           </span>
         </div>
 
         {/* Vertical Map Track with Boss Icon near Peak */}
-        <div className="flex items-center justify-center relative my-4">
-          <div className="w-4 h-64 bg-slate-950 rounded-full border border-slate-800 relative flex flex-col justify-end overflow-hidden p-0.5">
+        <div className="flex items-center justify-center relative my-3">
+          <div className="w-3.5 h-56 bg-slate-950 rounded-full border border-slate-800 relative flex flex-col justify-end overflow-hidden p-0.5">
             <div
               className="w-full bg-gradient-to-t from-cyan-600 to-emerald-400 rounded-full transition-all duration-150"
               style={{ height: `${progressRatio * 100}%` }}
@@ -3644,33 +3777,33 @@ export const FlightGame2D: React.FC<FlightGame2DProps> = ({
 
           {/* Boss Marker Icon on the Map Track */}
           <div
-            className={`absolute -top-3 left-1/2 -translate-x-1/2 w-7 h-7 rounded-full border-2 flex items-center justify-center shadow-lg ${
+            className={`absolute -top-3 left-1/2 -translate-x-1/2 w-6 h-6 rounded-full border-2 flex items-center justify-center shadow ${
               bossHud?.active
                 ? 'bg-red-600 border-red-300 text-white'
                 : 'bg-slate-900 border-red-500/80 text-red-400'
             }`}
             title="Vị trí Boss UFO"
           >
-            <Skull className="w-3.5 h-3.5" />
+            <Skull className="w-3 h-3" />
           </div>
 
           {/* Rocket Marker sliding on the Map Track */}
           <div
-            className="absolute w-7 h-7 rounded-full bg-cyan-600 border-2 border-cyan-300 flex items-center justify-center text-white shadow-xl transition-all duration-150 left-1/2 -translate-x-1/2"
+            className="absolute w-6 h-6 rounded-full bg-cyan-600 border-2 border-cyan-300 flex items-center justify-center text-white shadow-lg transition-all duration-150 left-1/2 -translate-x-1/2"
             style={{
-              bottom: `calc(${progressRatio * 232}px)`
+              bottom: `calc(${progressRatio * 204}px)`
             }}
           >
-            <Rocket className="w-3.5 h-3.5" />
+            <Rocket className="w-3 h-3" />
           </div>
         </div>
 
-        <div className="flex flex-col items-center gap-2 font-mono tabular-nums text-xs w-full">
-          <div className="text-amber-400 font-bold flex items-center justify-center gap-1.5">
-            <Trophy className="w-3.5 h-3.5" /> {trophies}
+        <div className="flex flex-col items-center gap-1.5 font-mono tabular-nums text-[11px] w-full">
+          <div className="text-amber-400 font-bold flex items-center justify-center gap-1">
+            <Trophy className="w-3 h-3" /> {trophies}
           </div>
-          <div className="text-amber-400 font-bold flex items-center justify-center gap-1.5">
-            <Coins className="w-3.5 h-3.5" /> {gold.toLocaleString()}
+          <div className="text-amber-400 font-bold flex items-center justify-center gap-1">
+            <Coins className="w-3 h-3" /> {gold.toLocaleString()}
           </div>
         </div>
       </aside>
